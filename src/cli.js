@@ -15,7 +15,7 @@ import { createTui } from "./tui.js";
 import { THEMES, setTheme, themeName } from "./ui.js";
 import { c, spinner } from "./ui.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 const COMMANDS = [
   { name: "/help", desc: "Show the command list" },
