@@ -8,8 +8,8 @@ export function loadConfig() {
   let file = {};
   try { if (existsSync(CONFIG_PATH)) file = JSON.parse(readFileSync(CONFIG_PATH, "utf8")); } catch {}
   return {
-    apiKey: process.env.PINE_API_KEY || process.env.OPENAI_API_KEY || file.apiKey || "",
-    baseUrl: process.env.PINE_BASE_URL || process.env.OPENAI_BASE_URL || process.env.OPENAI_API_BASE || file.baseUrl || "https://api.openai.com/v1",
+    apiKey: process.env.PINE_API_KEY || file.apiKey || process.env.OPENAI_API_KEY || "",
+    baseUrl: process.env.PINE_BASE_URL || file.baseUrl || process.env.OPENAI_BASE_URL || process.env.OPENAI_API_BASE || "https://api.openai.com/v1",
     model: process.env.PINE_MODEL || file.model || "gpt-4o-mini",
     theme: process.env.PINE_THEME || file.theme || "",
     pinnedModels: Array.isArray(file.pinnedModels) ? file.pinnedModels : [],

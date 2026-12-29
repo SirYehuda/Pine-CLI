@@ -31,16 +31,26 @@ pub fn load() -> Config {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
-    if let Ok(k) = std::env::var("PINE_API_KEY").or_else(|_| std::env::var("OPENAI_API_KEY")) {
+    // Saved connection (from /connect) wins over the ambient OPENAI_* env;
+    // PINE_* env still overrides everything.
+    // priority: PINE_* env  >  saved config file  >  OPENAI_* env
+    if let Ok(k) = std::env::var("PINE_API_KEY") {
         if !k.is_empty() {
             c.api_key = k;
         }
     }
-    if let Ok(u) = std::env::var("PINE_BASE_URL")
-        .or_else(|_| std::env::var("OPENAI_BASE_URL"))
-        .or_else(|_| std::env::var("OPENAI_API_BASE"))
-    {
+    if c.api_key.is_empty() {
+        if let Ok(k) = std::env::var("OPENAI_API_KEY") {
+            c.api_key = k;
+        }
+    }
+    if let Ok(u) = std::env::var("PINE_BASE_URL") {
         if !u.is_empty() {
+            c.base_url = u;
+        }
+    }
+    if c.base_url.is_empty() {
+        if let Ok(u) = std::env::var("OPENAI_BASE_URL").or_else(|_| std::env::var("OPENAI_API_BASE")) {
             c.base_url = u;
         }
     }
