@@ -419,6 +419,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                                     thread::spawn(move || {
                                         let mut a = Agent::new(cfg, cwd, &mode, auto);
                                         a.messages = history;
+                                        a.mcp = Some(crate::mcp::McpManager::load());
                                         let (ask_tx, ask_rx) = channel::<bool>();
                                         let mut ask = |q: &str| {
                                             let _ = tx2.send(Ev::Ask(q.to_string(), ask_tx.clone()));

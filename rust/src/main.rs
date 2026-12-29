@@ -1,6 +1,7 @@
 mod agent;
 mod api;
 mod config;
+mod mcp;
 mod providers;
 mod sessions;
 mod theme;
@@ -144,6 +145,7 @@ fn main() {
     };
 
     let mut agent = Agent::new(cfg, cwd.clone(), &mode, args.yes);
+    agent.mcp = Some(mcp::McpManager::load());
 
     if let Some(prompt) = &args.prompt {
         let mut ask = |q: &str| {

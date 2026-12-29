@@ -1,5 +1,6 @@
 use crate::api::chat_stream;
 use crate::config::Config;
+use crate::mcp::McpManager;
 use crate::tools;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -44,6 +45,7 @@ pub struct Agent {
     pub mode: String,
     pub auto_approve: bool,
     pub messages: Vec<Value>,
+    pub mcp: Option<McpManager>,
 }
 
 impl Agent {
@@ -55,6 +57,7 @@ impl Agent {
             mode: mode.to_string(),
             auto_approve,
             messages,
+            mcp: None,
         }
     }
 
@@ -86,7 +89,13 @@ impl Agent {
         ask: &mut dyn FnMut(&str) -> bool,
     ) -> Result<String, String> {
         self.messages.push(json!({ "role": "user", "content": user_text }));
-        let defs = tools::definitions();
+        let mut defs = tools::definitions();
+        if let Some(m) = &self.mcp {
+            let extra = m.definitions();
+            if let Some(arr) = defs.as_array_mut() {
+                arr.extend(extra);
+            }
+        }
 
         for _ in 0..25 {
             let res = chat_stream(&self.cfg, &Value::Array(self.messages.clone()), &defs, on_delta)?;
@@ -123,15 +132,21 @@ impl Agent {
                 };
                 on_tool(&call.name, &summary);
 
-                let out = tools::run(
-                    &call.name,
-                    &args,
-                    &self.cwd,
-                    self.read_only(),
-                    self.auto_approve,
-                    &self.cfg.permissions,
-                    ask,
-                );
+                let mut out = None;
+                if let Some(m) = self.mcp.as_mut() {
+                    out = m.call(&call.name, &args);
+                }
+                let out = out.unwrap_or_else(|| {
+                    tools::run(
+                        &call.name,
+                        &args,
+                        &self.cwd,
+                        self.read_only(),
+                        self.auto_approve,
+                        &self.cfg.permissions,
+                        ask,
+                    )
+                });
                 on_tool_result(&out);
                 self.messages.push(json!({
                     "role": "tool",

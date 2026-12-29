@@ -164,8 +164,10 @@ cargo build --release      # -> rust/target/release/pine
 ./target/release/pine "explain src/tools.rs"
 ```
 
-It reads the same `~/.pine/config.json`, supports the same tools
-(`list_files`, `read_file`, `write_file`, `edit_file`, `search_files`,
-`run_command`), the same modes, and the same slash commands
-(`/model`, `/models`, `/mode`, `/cwd`, `/rules`, `/stats`, `/clear`, `/exit`).
+It reads the same `~/.pine/config.json`, `~/.pine/mcp.json` and `~/.pine/sessions/`,
+supports the same tools (`list_files`, `read_file`, `write_file`, `edit_file`,
+`search_files`, `run_command`, plus every MCP tool as `mcp__server__tool`), the
+same modes and permissions, the same themes, and the same slash commands
+(`/model`, `/models`, `/connect`, `/key`, `/mode`, `/cwd`, `/theme`, `/sessions`,
+`/allow`, `/compact`, `/update`, `/rules`, `/stats`, `/clear`, `/exit`).
 
