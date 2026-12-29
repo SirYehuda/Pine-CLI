@@ -171,6 +171,17 @@ npm run test:tui  # drives the full-screen UI in a real pty (24 key checks)
 
 MIT
 
+## Python version
+
+`python/` is a third implementation with the same config, protocol, tools and
+commands (stdlib only — no pip installs):
+
+```sh
+python3 python/pine.py              # full-screen UI
+python3 python/pine.py "explain src/cli.js"
+python3 python/pine.py --plain      # line-by-line prompt
+```
+
 ## Rust version
 
 `rust/` holds a native rewrite of pine (same command name, same config, same

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Smoke test for the Python build of pine (drives a real pty).
+
+    python3 test/py-smoke.py
+"""
+import os
+import pty
+import fcntl
+import re
+import select
+import struct
+import sys
+import termios
+import time
+
+BIN = os.path.join(os.path.dirname(__file__), "..", "python", "pine.py")
+ROW, COL = 22, 90
+results = []
+
+
+class Tui:
+    def __init__(self):
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            os.execvp("python3", ["python3", BIN])
+        fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", ROW, COL, 0, 0))
+        self.out = ""
+        self.drain(3.0)
+
+    def drain(self, t):
+        end = time.time() + t
+        while time.time() < end:
+            r, _, _ = select.select([self.fd], [], [], 0.1)
+            if r:
+                try:
+                    self.out += os.read(self.fd, 200000).decode(errors="replace")
+                except OSError:
+                    return
+
+    def send(self, data, wait=0.7):
+        os.write(self.fd, data.encode() if isinstance(data, str) else data)
+        self.drain(wait)
+
+    def screen(self):
+        grid = [[" "] * COL for _ in range(ROW)]
+        r = c = 0
+        s, i = self.out, 0
+        while i < len(s):
+            if s[i] == "\x1b":
+                m = re.match(r"\x1b\[([0-9;?]*)([A-Za-z])", s[i:])
+                if m:
+                    args, cmd = m.group(1), m.group(2)
+                    if cmd == "H" and args:
+                        parts = args.split(";")
+                        r = int(parts[0]) - 1
+                        c = int(parts[1]) - 1 if len(parts) > 1 else 0
+                    i += m.end()
+                    continue
+                i += 1
+                continue
+            ch = s[i]
+            if ch == "\r":
+                c = 0
+            elif ch == "\n":
+                r = min(ROW - 1, r + 1)
+            else:
+                if 0 <= r < ROW and 0 <= c < COL:
+                    grid[r][c] = ch
+                c += 1
+            i += 1
+        return "\n".join("".join(row).rstrip() for row in grid)
+
+    def close(self):
+        try:
+            os.write(self.fd, b"\x03\x03")
+        finally:
+            try:
+                os.kill(self.pid, 9)
+            except ProcessLookupError:
+                pass
+
+
+def check(name, cond):
+    results.append((name, bool(cond)))
+    print(("PASS  " if cond else "FAIL  ") + name)
+
+
+def main():
+    t = Tui()
+    try:
+        scr = t.screen()
+        check("starts in the full-screen UI", "pine" in scr and "ready" in scr)
+        t.send("hello")
+        check("typing lands in the input", "hello" in t.screen())
+        t.send("\x15")
+        check("ctrl+u clears the line", "hello" not in t.screen())
+        t.send("/stats\r")
+        check("/stats shows model and cwd", "model" in t.screen() and "cwd" in t.screen())
+        t.send("/connect\r", 1.0)
+        check("/connect lists providers", "Connect a provider" in t.screen() and "Kilo Gateway" in t.screen())
+        t.send("\x1b", 0.4)
+        t.send("/theme\r", 1.0)
+        check("/theme lists themes", "matrix" in t.screen())
+        t.send("\x1b", 0.4)
+        t.send("/doctor\r", 0.8)
+        check("/doctor prints a report", "baseUrl" in t.screen())
+        t.send("\x10", 0.6)
+        check("ctrl+p opens the palette", "/help" in t.screen())
+        t.send("\x1b", 0.4)
+        if not os.environ.get("PINE_SKIP_AI"):
+            t.send("reply with the single word: banana\r", 12)
+            check("assistant answers", "banana" in t.screen().lower())
+    finally:
+        t.close()
+    failed = [n for n, ok in results if not ok]
+    print("\n%d/%d checks passed" % (len(results) - len(failed), len(results)))
+    if failed:
+        print("failed: " + ", ".join(failed))
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

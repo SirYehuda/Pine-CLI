@@ -21,6 +21,20 @@ jobs:
           PINE_SKIP_AI: "1"
         run: python3 test/tui-smoke.py
 
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: syntax
+        run: python3 -m py_compile python/*.py
+      - name: python tui smoke (pty)
+        env:
+          PINE_SKIP_AI: "1"
+        run: python3 test/py-smoke.py
+
   rust:
     runs-on: ubuntu-latest
     steps:
