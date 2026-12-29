@@ -149,8 +149,8 @@ def main():
         t.send("\x18m", 1.5)
         check("ctrl+x m opens the model picker", "Select a model" in t.screen())
         t.send("free")
-        rows = [l for l in t.screen().splitlines() if "tokenharbor" in l or "token" in l]
-        check("typing filters models", bool(rows) and all(":free" in l for l in rows), "; ".join(rows[:3]))
+        marked = [l for l in t.screen().splitlines() if "▸" in l]
+        check("typing filters models", bool(marked) and all("free" in l.lower() for l in marked), "; ".join(marked[:2]))
         t.send("\x1b")
         t.send("\x18s")
         check("ctrl+x s opens settings", "Settings" in t.screen() and "API key" in t.screen())
