@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+
+# never commit credentials or local state
+.env
+.env.*
+*.local
+*.bak
+config.json
+mcp.json
+.pine/
+*.log
