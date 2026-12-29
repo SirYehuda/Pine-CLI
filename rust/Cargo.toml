@@ -1,0 +1,19 @@
+[package]
+name = "pine-rs"
+version = "0.4.0"
+edition = "2021"
+description = "Pine — a small terminal coding agent (Rust rewrite)"
+license = "MIT"
+
+[[bin]]
+name = "pine"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json", "tls"] }
+crossterm = "0.28"
+
+[profile.release]
+opt-level = 2

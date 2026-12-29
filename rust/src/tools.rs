@@ -1,0 +1,217 @@
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn def(name: &str, desc: &str, params: Value, required: &[&str]) -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": desc,
+            "parameters": { "type": "object", "properties": params, "required": required }
+        }
+    })
+}
+
+pub fn definitions() -> Value {
+    json!([
+        def("list_files", "List files in the project directory tree.",
+            json!({ "path": { "type": "string" }, "depth": { "type": "integer" } }), &[]),
+        def("read_file", "Read a text file with line numbers.",
+            json!({ "path": { "type": "string" }, "offset": { "type": "integer" }, "limit": { "type": "integer" } }),
+            &["path"]),
+        def("write_file", "Create or overwrite a file with the given content.",
+            json!({ "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
+        def("edit_file", "Replace an exact text block in a file.",
+            json!({ "path": { "type": "string" }, "old_text": { "type": "string" }, "new_text": { "type": "string" } }),
+            &["path", "old_text", "new_text"]),
+        def("search_files", "Search file contents for a text or regex pattern.",
+            json!({ "pattern": { "type": "string" }, "path": { "type": "string" } }), &["pattern"]),
+        def("run_command", "Run a shell command in the project directory and return its output.",
+            json!({ "command": { "type": "string" } }), &["command"])
+    ])
+}
+
+fn inside(root: &Path, p: &Path) -> bool {
+    p == root || p.starts_with(root)
+}
+
+fn resolve(root: &Path, p: &str) -> PathBuf {
+    let path = Path::new(p);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    }
+}
+
+fn walk(dir: &Path, level: usize, depth: usize, prefix: &str, out: &mut Vec<String>) {
+    let entries = match fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(_) => return,
+    };
+    let mut items: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+    items.sort_by_key(|e| e.file_name());
+    items.truncate(80);
+    for e in items {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name == ".git" || name == "node_modules" || name == "target" {
+            continue;
+        }
+        let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        out.push(format!("{}{}{}", prefix, name, if is_dir { "/" } else { "" }));
+        if is_dir && level < depth {
+            walk(&e.path(), level + 1, depth, &format!("{}  ", prefix), out);
+        }
+    }
+}
+
+/// Execute a tool. `ask` is called for mutating tools; returns its answer.
+pub fn run(
+    name: &str,
+    args: &Value,
+    root: &Path,
+    read_only: bool,
+    auto_approve: bool,
+    ask: &mut dyn FnMut(&str) -> bool,
+) -> String {
+    let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
+
+    if read_only && matches!(name, "write_file" | "edit_file" | "run_command") {
+        return format!("Error: {name} is disabled in this mode (read-only).");
+    }
+
+    match name {
+        "list_files" => {
+            let path_arg = s("path");
+            let dir = resolve(root, if path_arg.is_empty() { "." } else { &path_arg });
+            if !inside(root, &dir) {
+                return "Error: path is outside the project directory".into();
+            }
+            let depth = args["depth"].as_u64().unwrap_or(2).clamp(1, 4) as usize;
+            let mut out = Vec::new();
+            walk(&dir, 1, depth, "", &mut out);
+            if out.is_empty() { "(empty)".into() } else { out.join("\n") }
+        }
+        "read_file" => {
+            let file = resolve(root, &s("path"));
+            if !inside(root, &file) {
+                return "Error: path is outside the project directory".into();
+            }
+            match fs::read_to_string(&file) {
+                Ok(text) => {
+                    let start = args["offset"].as_u64().unwrap_or(1).max(1) as usize;
+                    let limit = args["limit"].as_u64().unwrap_or(250).clamp(1, 2000) as usize;
+                    text.lines()
+                        .skip(start - 1)
+                        .take(limit)
+                        .enumerate()
+                        .map(|(i, l)| format!("{}: {}", start + i, l))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                }
+                Err(e) => format!("Error: {e}"),
+            }
+        }
+        "write_file" => {
+            let file = resolve(root, &s("path"));
+            if !inside(root, &file) {
+                return "Error: path is outside the project directory".into();
+            }
+            let content = s("content");
+            if !auto_approve && !ask(&format!("Write {} ({} chars)?", file.display(), content.len())) {
+                return "Skipped by user".into();
+            }
+            if let Some(parent) = file.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            match fs::write(&file, &content) {
+                Ok(_) => format!("Wrote {} bytes to {}", content.len(), file.display()),
+                Err(e) => format!("Error: {e}"),
+            }
+        }
+        "edit_file" => {
+            let file = resolve(root, &s("path"));
+            if !inside(root, &file) {
+                return "Error: path is outside the project directory".into();
+            }
+            let old = s("old_text");
+            let new = s("new_text");
+            if !auto_approve && !ask(&format!("Edit {}?", file.display())) {
+                return "Skipped by user".into();
+            }
+            match fs::read_to_string(&file) {
+                Ok(text) => {
+                    if !text.contains(&old) {
+                        return "Error: old_text not found in file".into();
+                    }
+                    let replaced = text.replacen(&old, &new, 1);
+                    match fs::write(&file, replaced) {
+                        Ok(_) => format!("Edited {}", file.display()),
+                        Err(e) => format!("Error: {e}"),
+                    }
+                }
+                Err(e) => format!("Error: {e}"),
+            }
+        }
+        "search_files" => {
+            let pat = s("pattern");
+            let path_arg = s("path");
+            let dir = resolve(root, if path_arg.is_empty() { "." } else { &path_arg });
+            if !inside(root, &dir) {
+                return "Error: path is outside the project directory".into();
+            }
+            let mut hits = Vec::new();
+            fn scan(dir: &Path, pat: &str, hits: &mut Vec<String>) {
+                let entries = match fs::read_dir(dir) {
+                    Ok(e) => e,
+                    Err(_) => return,
+                };
+                for e in entries.filter_map(|e| e.ok()) {
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if name == ".git" || name == "node_modules" || name == "target" {
+                        continue;
+                    }
+                    if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                        scan(&e.path(), pat, hits);
+                    } else if let Ok(text) = fs::read_to_string(e.path()) {
+                        for (i, line) in text.lines().enumerate() {
+                            if line.contains(pat) {
+                                hits.push(format!("{}:{}: {}", e.path().display(), i + 1, line.trim()));
+                                if hits.len() > 200 {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            scan(&dir, &pat, &mut hits);
+            if hits.is_empty() { "(no matches)".into() } else { hits.join("\n") }
+        }
+        "run_command" => {
+            let cmd = s("command");
+            if !auto_approve && !ask(&format!("Run: {cmd}")) {
+                return "Skipped by user".into();
+            }
+            match Command::new("sh").arg("-c").arg(&cmd).current_dir(root).output() {
+                Ok(out) => {
+                    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    if !err.trim().is_empty() {
+                        text.push_str("\n[stderr]\n");
+                        text.push_str(&err);
+                    }
+                    if text.trim().is_empty() {
+                        format!("(exit {})", out.status.code().unwrap_or(-1))
+                    } else {
+                        text
+                    }
+                }
+                Err(e) => format!("Error: {e}"),
+            }
+        }
+        other => format!("Error: unknown tool {other}"),
+    }
+}

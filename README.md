@@ -151,3 +151,20 @@ npm run test:tui  # drives the full-screen UI in a real pty (24 key checks)
 ## License
 
 MIT
+
+## Rust version
+
+`rust/` holds a native rewrite of pine (same command name, same config, same
+OpenAI-compatible protocol, streaming + tools + full-screen UI in crossterm).
+
+```sh
+cd rust
+cargo build --release      # -> rust/target/release/pine
+./target/release/pine      # full-screen UI
+./target/release/pine "explain src/tools.rs"
+```
+
+It reads the same `~/.pine/config.json`, supports the same tools
+(`list_files`, `read_file`, `write_file`, `edit_file`, `search_files`,
+`run_command`), the same modes, and the same slash commands
+(`/model`, `/models`, `/mode`, `/cwd`, `/rules`, `/stats`, `/clear`, `/exit`).
