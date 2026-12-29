@@ -1,6 +1,6 @@
 [package]
 name = "pine-rs"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "Pine — a small terminal coding agent (Rust rewrite)"
 license = "MIT"

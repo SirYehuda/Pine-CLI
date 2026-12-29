@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Smoke test for the Rust build of pine (drives a real pty).
 
-    cargo build --release --manifest-path rust/Cargo.toml
+    cargo build --release
     python3 test/rust-smoke.py
 """
 import fcntl
@@ -15,10 +15,10 @@ import termios
 import time
 
 BIN = os.environ.get("PINE_BIN") or os.path.join(
-    os.path.dirname(__file__), "..", "rust", "target", "release", "pine"
+    os.path.dirname(__file__), "..", "target", "release", "pine"
 )
 if not os.path.exists(BIN):
-    BIN = os.path.join(os.path.dirname(__file__), "..", "rust", "target", "debug", "pine")
+    BIN = os.path.join(os.path.dirname(__file__), "..", "target", "debug", "pine")
 ROW, COL = 22, 90
 
 results = []

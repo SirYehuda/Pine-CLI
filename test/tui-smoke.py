@@ -25,7 +25,11 @@ results = []
 
 
 class Tui:
-    def __init__(self, args=("pine",), env=None):
+    def __init__(self, args=None, env=None):
+        js_entry = os.environ.get("PINE_JS_BIN") or os.path.join(
+            os.path.dirname(__file__), "..", "js", "src", "index.js"
+        )
+        args = args or (("node", os.path.abspath(js_entry)) if os.path.exists(js_entry) else ("pine",))
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             for k, v in (env or {}).items():

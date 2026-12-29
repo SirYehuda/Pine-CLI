@@ -1,6 +1,6 @@
 {
   "name": "pine-agent",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Pine \u2014 a small terminal coding agent with a full-screen UI, providers, sessions and MCP support (OpenAI-compatible).",
   "type": "module",
   "bin": {
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node test/agent.test.mjs",
-    "test:tui": "python3 test/tui-smoke.py"
+    "test:mcp": "node test/mcp.test.mjs",
+    "test:tui": "python3 ../test/tui-smoke.py"
   },
   "engines": {
     "node": ">=18"
@@ -35,9 +36,7 @@
     "url": "https://github.com/SirYehuda/pine/issues"
   },
   "files": [
-    "src/",
-    "README.md",
-    "LICENSE"
+    "src/"
   ],
   "funding": "https://github.com/sponsors/SirYehuda"
 }
