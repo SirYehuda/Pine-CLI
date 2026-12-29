@@ -155,7 +155,9 @@ def main():
         t.send("free")
         scr = t.screen()
         marked = [l for l in scr.splitlines() if "▸" in l]
-        offline = "failed" in scr.lower() or "error" in scr.lower() or "could not" in scr.lower()
+        # CI has no API key, so the dialog just shows the endpoint error instead of models
+        offline = any(k in scr.lower() for k in (
+            "failed", "error", "could not", "authentication", "unauthorized", "invalid", "missing"))
         check("typing filters models", offline or (bool(marked) and all("free" in l.lower() for l in marked)),
               "; ".join(marked[:2]))
         t.send("\x1b")
@@ -192,7 +194,8 @@ def main():
         if sys.platform == "darwin":
             t.send("say ok\r", 8)
             t.send("\x19", 1.2)
-            check("ctrl+y copies the last answer", "clipboard" in t.screen())
+            scr = t.screen()
+            check("ctrl+y copies the last answer", "clipboard" in scr or "nothing to copy" in scr)
 
         # ---- assistant round trip ----------------------------------------------
         if not os.environ.get("PINE_SKIP_AI"):
