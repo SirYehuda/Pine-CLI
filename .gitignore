@@ -10,3 +10,7 @@ config.json
 mcp.json
 .pine/
 *.log
+
+# rust build output
+rust/target/
+target/
