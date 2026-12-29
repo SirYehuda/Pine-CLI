@@ -109,6 +109,7 @@ ${c.bold("Keys")}  Ctrl+T expands tool details · Tab completes · Ctrl+C cancel
        PgUp/PgDn scroll · Up/Down history · Ctrl+U clears the line
 
 ${c.bold("Rules")}  .pinerules in the project folder is added to the system prompt
+${c.bold("Support")}  https://github.com/sponsors/SirYehuda · star, share, or open an issue — all free
 `);
 }
 
