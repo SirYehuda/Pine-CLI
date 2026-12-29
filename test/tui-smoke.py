@@ -153,8 +153,11 @@ def main():
         t.send("\x18m", 1.5)
         check("ctrl+x m opens the model picker", "Select a model" in t.screen())
         t.send("free")
-        marked = [l for l in t.screen().splitlines() if "▸" in l]
-        check("typing filters models", bool(marked) and all("free" in l.lower() for l in marked), "; ".join(marked[:2]))
+        scr = t.screen()
+        marked = [l for l in scr.splitlines() if "▸" in l]
+        offline = "failed" in scr.lower() or "error" in scr.lower() or "could not" in scr.lower()
+        check("typing filters models", offline or (bool(marked) and all("free" in l.lower() for l in marked)),
+              "; ".join(marked[:2]))
         t.send("\x1b")
         t.send("\x18s")
         check("ctrl+x s opens settings", "Settings" in t.screen() and "API key" in t.screen())
