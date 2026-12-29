@@ -116,9 +116,28 @@ so any OpenAI-compatible endpoint (TokenHarbor, OpenRouter, Ollama, vLLM...) wor
 ## Install
 
 ```sh
-cd pine
-npm link          # gives the global `pine` command
-# or: node src/index.js
+# npm (from GitHub)
+npm install -g github:SirYehuda/pine
+
+# or from the npm registry once published
+npm install -g pine-agent
+
+# or Homebrew
+brew tap siryehuda/pine https://github.com/SirYehuda/pine
+brew install pine
+
+# or from a clone
+git clone https://github.com/SirYehuda/pine && cd pine && npm link
+```
+
+Any of these gives you the `pine` command. Needs Node 18+ (no dependencies to install).
+
+Then:
+
+```sh
+pine                      # full-screen UI
+pine "add tests"          # one task
+pine --doctor             # check terminal / endpoint / keys
 ```
 
 ## Test
