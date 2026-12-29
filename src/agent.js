@@ -27,7 +27,7 @@ export function systemPrompt(cwd, mode = "code") {
 }
 
 export class Agent {
-  constructor({ config, runner, cwd, mode = "code", onTool, onAssistant, onToolResult, onDelta }) {
+  constructor({ config, runner, cwd, mode = "code", onTool, onAssistant, onToolResult, onDelta, onUsage, onFallback }) {
     this.config = config;
     this.runner = runner;
     this.cwd = cwd;
@@ -36,8 +36,12 @@ export class Agent {
     this.onAssistant = onAssistant || (() => {});
     this.onToolResult = onToolResult || (() => {});
     this.onDelta = onDelta || null;
+    this.onUsage = onUsage || null;
+    this.onFallback = onFallback || null;
     this.controller = null;
     this.extraTools = [];
+    this.usage = { prompt: 0, completion: 0 };
+    this.lastUsage = null;
     this.messages = [{ role: "system", content: systemPrompt(cwd, mode) }];
   }
   setMode(mode) {
@@ -51,6 +55,16 @@ export class Agent {
     this.messages = [{ role: "system", content: systemPrompt(this.cwd, this.mode) }];
   }
   abort() { try { this.controller?.abort(); } catch {} }
+
+  addUsage(u) {
+    if (!u) return;
+    const p = Number(u.prompt_tokens ?? u.input_tokens ?? 0) || 0;
+    const c = Number(u.completion_tokens ?? u.output_tokens ?? 0) || 0;
+    this.usage.prompt += p;
+    this.usage.completion += c;
+    this.lastUsage = { prompt: p, completion: c };
+    this.onUsage?.(this.usage, this.lastUsage);
+  }
 
   // Tools contributed by MCP servers (OpenAI function-calling format).
   setExtraTools(list) { this.extraTools = Array.isArray(list) ? list : []; }
@@ -75,6 +89,7 @@ export class Agent {
           model: this.config.model,
           messages,
           stream: true,
+          stream_options: { include_usage: true },
           ...(withTools && this.tools ? { tools: this.tools, tool_choice: "auto" } : {})
         })
       });
@@ -92,6 +107,7 @@ export class Agent {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       const msg = { role: "assistant", content: "", tool_calls: [] };
+      let usage = null;
       let buf = "";
       while (true) {
         const { value, done } = await reader.read();
@@ -106,6 +122,7 @@ export class Agent {
           if (!payload || payload === "[DONE]") continue;
           let j;
           try { j = JSON.parse(payload); } catch { continue; }
+          if (j.usage) usage = j.usage;
           const delta = j.choices?.[0]?.delta;
           if (!delta) continue;
           if (delta.content) { msg.content += delta.content; this.streamed = true; this.onDelta?.(delta.content); }
@@ -121,6 +138,7 @@ export class Agent {
       }
       msg.tool_calls = msg.tool_calls.filter(Boolean);
       if (!msg.tool_calls.length) delete msg.tool_calls;
+      if (usage) this.addUsage(usage);
       return msg;
     } catch (e) {
       if (e.name === "AbortError") throw new Error("aborted");
@@ -154,12 +172,37 @@ export class Agent {
       if (!res.ok) throw new Error(data?.error?.message || data?.message || `API error HTTP ${res.status}`);
       const message = data.choices?.[0]?.message;
       if (!message) throw new Error("Empty response from model");
+      if (data.usage) this.addUsage(data.usage);
       return message;
     } catch (e) {
       if (e.name === "AbortError") throw new Error("Request timed out after 120s");
       throw e;
     } finally { clearTimeout(timer); }
   }
+  // Try the configured model, then any fallbacks, before giving up.
+  async chatWithFallback(messages) {
+    const chain = [this.config.model, ...(this.config.fallbackModels || [])].filter(Boolean);
+    const seen = new Set();
+    let lastErr = null;
+    for (const model of chain) {
+      if (seen.has(model)) continue;
+      seen.add(model);
+      const original = this.config.model;
+      this.config.model = model;
+      try {
+        const res = this.onDelta ? await this.completeStream(messages, true) : await this.complete(messages, true);
+        if (model !== original) this.onFallback?.(original, model);
+        return res;
+      } catch (e) {
+        lastErr = e;
+        if (/aborted/i.test(e.message || "")) break;
+      } finally {
+        this.config.model = original;
+      }
+    }
+    throw lastErr || new Error("no model available");
+  }
+
   // Summarize the conversation into a short note and drop the rest of the history.
   async compact() {
     const transcript = this.messages.slice(1)
@@ -181,7 +224,7 @@ export class Agent {
     this.messages.push({ role: "user", content: userText });
     for (let step = 0; step < maxSteps; step++) {
       this.streamed = false;
-      const message = this.onDelta ? await this.completeStream(this.messages, true) : await this.complete(this.messages, true);
+      const message = await this.chatWithFallback(this.messages);
       this.messages.push(message);
       if (message.content && message.content.trim() && !this.streamed) this.onAssistant(message.content.trim());
       const calls = message.tool_calls || [];

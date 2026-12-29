@@ -45,7 +45,7 @@ function wrapPlain(text, w) {
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const LABEL_W = 6;
 
-export function createTui({ version, config, commands, getCwd, getMode, getAutoApprove, getModels }) {
+export function createTui({ version, config, commands, getCwd, getMode, getAutoApprove, getModels, getFiles }) {
   const items = [];
   const history = [];
   let histIdx = -1;
@@ -55,6 +55,7 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
   let mouseBuf = null;
   let dialog = null; // { kind: "commands"|"models", query, idx, items, loading, error }
   let modelNameCache = [];
+  let usageText = "";
   let modelCacheLoading = false;
   let lastKey = { name: "", ctrl: false, at: 0 };
 
@@ -74,6 +75,9 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
     { group: "Project", label: "Show .pinerules", action: { type: "slash", text: "/rules" } },
     { group: "Project", label: "Change working directory", action: { type: "slash", text: "/cwd" } },
     { group: "Project", label: "Connect an integration", action: { type: "page", page: "connect" } },
+    { group: "VCS", label: "Show the diff", hint: "/diff", action: { type: "slash", text: "/diff" } },
+    { group: "System", label: "Doctor", hint: "/doctor", action: { type: "slash", text: "/doctor" } },
+    { group: "Session", label: "Share session", hint: "/share", action: { type: "slash", text: "/share" } },
     { group: "VCS", label: "Open diff viewer", hint: "git diff --stat", action: { type: "diff" } },
     { group: "Permissions", label: "Allow all commands", hint: "ctrl+x a", action: { type: "perm", value: "allow" } },
     { group: "Permissions", label: "Ask before every tool", action: { type: "perm", value: "ask" } },
@@ -297,7 +301,7 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
     const left = ` pine v${version} `;
     const raw = typeof getAutoApprove === "function" ? getAutoApprove() : getAutoApprove;
     const modeText = typeof raw === "string" ? raw : (raw ? "auto" : "ask");
-    const flags = `${config.model} · ${getMode()} · ${modeText} `;
+    const flags = `${config.model} · ${getMode()} · ${modeText}${usageText ? " · " + usageText : ""} `;
     const room = Math.max(0, W - vlen(left) - 1);
     let right = `${flags.trimEnd()} · ${shortPath(getCwd())} `;
     if (vlen(right) > room) right = flags;
@@ -451,8 +455,8 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
         const index = start + i;
         const cmd = commands.find((x) => x.name === name);
         const active = index === completion.idx;
-        const label = cmd ? `${cmd.name}${cmd.args ? " " + cmd.args : ""}` : name;
-        const w = completion.kind === "model" ? Math.min(40, Math.max(17, W - 14)) : 17;
+        const label = completion.kind === "file" ? name : (cmd ? `${cmd.name}${cmd.args ? " " + cmd.args : ""}` : name);
+        const w = completion.kind === "command" ? 17 : Math.min(46, Math.max(17, W - 14));
         const counter = active && total > sug ? ` ${index + 1}/${total}` : "";
         const text = `${active ? "▸ " : "  "}${label.padEnd(w)} ${cmd ? cmd.desc : ""}${counter}`;
         lines.push(fit(active ? `\x1b[7m${clip(text, W)}` : c.dim(clip(text, W)), W));
@@ -518,8 +522,25 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
     cursor += [...str].length;
     onEdit();
   }
+  function fileMention() {
+    const before = input.slice(0, cursor);
+    const m = before.match(/@([^\s@]*)$/);
+    if (!m) return null;
+    return { frag: m[1], start: cursor - m[0].length };
+  }
+
   function onEdit() {
     completion = null;
+    const mention = fileMention();
+    if (mention && getFiles) {
+      const files = getFiles() || [];
+      const matches = files.filter((f) => f.startsWith(mention.frag) && f !== mention.frag).slice(0, 40);
+      if (matches.length) {
+        completion = { items: matches, idx: 0, kind: "file", from: mention.start };
+        requestRender();
+        return;
+      }
+    }
     if (input.startsWith("/model ")) {
       const frag = input.slice(7);
       if (!modelNameCache.length) {
@@ -708,6 +729,16 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
   function acceptCompletion() {
     if (!completion) return;
     const pick = completion.items[completion.idx] || "";
+    if (completion.kind === "file") {
+      const before = input.slice(0, completion.from);
+      const after = input.slice(cursor);
+      input = before + "@" + pick + " " + after;
+      cursor = [...(before + "@" + pick + " ")].length;
+      completion = null;
+      onEdit();
+      requestRender();
+      return;
+    }
     input = (completion.prefix || "") + pick + (completion.kind === "model" ? "" : " ");
     cursor = [...input].length;
     completion = null;
@@ -862,6 +893,7 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
       process.stdout.write(ESC + "[?1006l" + ESC + "[?1000l" + ESC + "[?25h" + ESC + "[?1049l");
     },
     on(handlers2) { Object.assign(handlers, handlers2); },
+    setUsage(text) { usageText = text; requestRender(); },
     openPage(page) { openPage(page); },
     openModels() { openModels(); },
     openPalette() { openPalette(); },

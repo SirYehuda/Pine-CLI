@@ -27,7 +27,7 @@ export const toolDefinitions = [
 // Permission categories: edits (write_file/edit_file) and bash (run_command).
 const categoryOf = (name) => (name === "run_command" ? "bash" : (name === "write_file" || name === "edit_file") ? "edit" : null);
 
-export function makeToolRunner({ cwd, ask, autoApprove, backupDir, readOnly = false, external, permissions }) {
+export function makeToolRunner({ cwd, ask, autoApprove, backupDir, readOnly = false, external, permissions, postWrite }) {
   let root = path.resolve(cwd);
   const resolve = (p) => path.resolve(root, p || ".");
   const inside = (p) => p === root || p.startsWith(root + path.sep);
@@ -96,6 +96,7 @@ export function makeToolRunner({ cwd, ask, autoApprove, backupDir, readOnly = fa
         backup(file);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, args.content, "utf8");
+        if (postWrite) postWrite(file);
         return `Wrote ${args.content.length} chars to ${path.relative(root, file)}`;
       }
       case "edit_file": {
@@ -108,6 +109,7 @@ export function makeToolRunner({ cwd, ask, autoApprove, backupDir, readOnly = fa
         if (!(await confirm(`Edit ${path.relative(root, file)}?`, name))) return "Skipped by user";
         backup(file);
         fs.writeFileSync(file, text.slice(0, first) + args.new_text + text.slice(first + args.old_text.length), "utf8");
+        if (postWrite) postWrite(file);
         return `Edited ${path.relative(root, file)}`;
       }
       case "search_files": {

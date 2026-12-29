@@ -87,3 +87,26 @@ pub fn list() -> Vec<Session> {
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::title_of;
+    use serde_json::json;
+
+    #[test]
+    fn title_from_first_user_message() {
+        let msgs = vec![
+            json!({"role":"system","content":"sys"}),
+            json!({"role":"user","content":"  fix   the build "}),
+        ];
+        assert_eq!(title_of(&msgs), "fix the build");
+    }
+
+    #[test]
+    fn long_titles_are_truncated() {
+        let msgs = vec![json!({"role":"user","content":"x".repeat(80)})];
+        let t = title_of(&msgs);
+        assert!(t.chars().count() <= 48);
+        assert!(t.ends_with('…'));
+    }
+}

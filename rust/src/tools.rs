@@ -33,8 +33,41 @@ pub fn definitions() -> Value {
     ])
 }
 
+pub fn backup_dir() -> std::path::PathBuf {
+    crate::config::pine_dir().join("backups").join("last")
+}
+
+fn backup(root: &Path, file: &Path) {
+    if !file.exists() {
+        return;
+    }
+    let rel = file.strip_prefix(root).unwrap_or(file);
+    let dest = backup_dir().join(rel);
+    if let Some(parent) = dest.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::copy(file, dest);
+}
+
+fn normalize(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 fn inside(root: &Path, p: &Path) -> bool {
-    p == root || p.starts_with(root)
+    let r = normalize(root);
+    let q = normalize(p);
+    q == r || q.starts_with(&r)
 }
 
 fn resolve(root: &Path, p: &str) -> PathBuf {
@@ -78,6 +111,8 @@ pub fn run(
     ask: &mut dyn FnMut(&str) -> bool,
 ) -> String {
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
+    let root_c = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let root = root_c.as_path();
 
     if read_only && matches!(name, "write_file" | "edit_file" | "run_command") {
         return format!("Error: {name} is disabled in this mode (read-only).");
@@ -132,6 +167,7 @@ pub fn run(
             if !auto_approve && !perms.allows(category) && !ask(&format!("Write {} ({} chars)?", file.display(), content.len())) {
                 return "Skipped by user".into();
             }
+            backup(root, &file);
             if let Some(parent) = file.parent() {
                 let _ = fs::create_dir_all(parent);
             }
@@ -150,6 +186,7 @@ pub fn run(
             if !auto_approve && !perms.allows(category) && !ask(&format!("Edit {}?", file.display())) {
                 return "Skipped by user".into();
             }
+            backup(root, &file);
             match fs::read_to_string(&file) {
                 Ok(text) => {
                     if !text.contains(&old) {
@@ -222,5 +259,74 @@ pub fn run(
             }
         }
         other => format!("Error: unknown tool {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pine-test-{}-{}", name, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn definitions_are_six_tools() {
+        assert_eq!(definitions().as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn write_then_read_roundtrip() {
+        let root = tmp("rw");
+        let mut ask = |_: &str| true;
+        let perms = crate::config::Permissions::default();
+        let w = run("write_file", &json!({"path":"a.txt","content":"hello\nworld"}), &root, false, true, &perms, &mut ask);
+        assert!(w.starts_with("Wrote"));
+        let r = run("read_file", &json!({"path":"a.txt"}), &root, false, true, &perms, &mut ask);
+        assert!(r.contains("1: hello"));
+        assert!(r.contains("2: world"));
+    }
+
+    #[test]
+    fn read_only_blocks_writes() {
+        let root = tmp("ro");
+        let mut ask = |_: &str| true;
+        let perms = crate::config::Permissions::default();
+        let out = run("write_file", &json!({"path":"x.txt","content":"x"}), &root, true, true, &perms, &mut ask);
+        assert!(out.contains("read-only"));
+    }
+
+    #[test]
+    fn deny_permission_blocks() {
+        let root = tmp("deny");
+        let mut ask = |_: &str| true;
+        let mut perms = crate::config::Permissions::default();
+        perms.bash = "deny".into();
+        let out = run("run_command", &json!({"command":"echo hi"}), &root, false, true, &perms, &mut ask);
+        assert!(out.contains("denied"));
+    }
+
+    #[test]
+    fn edit_replaces_once() {
+        let root = tmp("edit");
+        let mut ask = |_: &str| true;
+        let perms = crate::config::Permissions::default();
+        run("write_file", &json!({"path":"b.txt","content":"a b a"}), &root, false, true, &perms, &mut ask);
+        let out = run("edit_file", &json!({"path":"b.txt","old_text":"b","new_text":"B"}), &root, false, true, &perms, &mut ask);
+        assert!(out.starts_with("Edited"));
+        assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "a B a");
+    }
+
+    #[test]
+    fn escapes_are_rejected() {
+        let root = tmp("escape");
+        let mut ask = |_: &str| true;
+        let perms = crate::config::Permissions::default();
+        let out = run("read_file", &json!({"path":"../../etc/passwd"}), &root, false, true, &perms, &mut ask);
+        assert!(out.contains("outside"));
     }
 }

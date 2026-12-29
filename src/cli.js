@@ -6,7 +6,7 @@ import os from "node:os";
 import { execFileSync, spawn } from "node:child_process";
 import { Agent, MODES, systemPrompt } from "./agent.js";
 import { makeToolRunner } from "./tools.js";
-import { loadConfig, saveConfig } from "./config.js";
+import { loadConfig, saveConfig, CONFIG_PATH as configPath } from "./config.js";
 import { fetchModels, fetchModelInfo, printModels } from "./models.js";
 import { listSessions, saveSession, loadSession, newSessionId, sessionTitle, deleteSession } from "./sessions.js";
 import { McpManager, loadMcpConfig, MCP_CONFIG_PATH } from "./mcp.js";
@@ -16,7 +16,7 @@ import { createTui } from "./tui.js";
 import { THEMES, setTheme, themeName } from "./ui.js";
 import { c, spinner } from "./ui.js";
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 const COMMANDS = [
   { name: "/help", desc: "Show the command list" },
@@ -29,6 +29,9 @@ const COMMANDS = [
   { name: "/init", desc: "Write a .pinerules for this project" },
   { name: "/compact", desc: "Summarize the chat and free up context" },
   { name: "/stats", desc: "Session info: model, mode, turns, cwd" },
+  { name: "/diff", args: "[file]", desc: "Show what changed this session (git diff, or backup diff)" },
+  { name: "/doctor", desc: "Environment, endpoint, MCP and config report" },
+  { name: "/share", args: "[file]", desc: "Export this session as a JSON file" },
   { name: "/save", args: "[file]", desc: "Save the transcript to a file" },
   { name: "/undo", desc: "Restore files changed in this session" },
   { name: "/clear", desc: "Clear the chat history" },
@@ -169,6 +172,7 @@ export async function main() {
   let modelList = [];
   let lastPrompt = null;
   let askImpl = null;
+  let postWriteHook = () => {};
   const permissions = {
     edit: (config.permissions && config.permissions.edit) || (opts.yes ? "allow" : "ask"),
     bash: (config.permissions && config.permissions.bash) || (opts.yes ? "allow" : "ask")
@@ -192,7 +196,8 @@ export async function main() {
     backupDir,
     readOnly: mode !== "code" && mode !== "debug",
     external: (name, args) => mcp.call(name, args),
-    permissions
+    permissions,
+    postWrite: (file) => postWriteHook(file)
   });
 
   // ---- UI layer: same calls, two renderers ----
@@ -208,7 +213,8 @@ export async function main() {
       getAutoApprove: () => (permissions.edit === "allow" && permissions.bash === "allow")
         ? "allow all"
         : (permissions.edit === "deny" || permissions.bash === "deny") ? "restricted" : "ask",
-      getModels: () => fetchModelInfo(config)
+      getModels: () => fetchModelInfo(config),
+      getFiles: () => walkFiles(cwd)
     });
     ui = {
       assistant: (t) => tui.assistant(t),
@@ -263,17 +269,83 @@ export async function main() {
     c.dim("  PgUp/PgDn  scroll the transcript · Up/Down  history")
   ].join("\n");
 
+  const fmtTokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
   const agent = new Agent({
     config, runner, cwd, mode,
     onAssistant: (t) => ui.assistant(t),
     onTool: (n, a) => ui.tool(n, a),
     onToolResult: (n, r) => ui.toolResult(r),
-    onDelta: useTui ? (d) => ui.delta(d) : null
+    onDelta: useTui ? (d) => ui.delta(d) : null,
+    onUsage: (total) => { if (useTui) tui.setUsage(`${fmtTokens(total.prompt)}↑ ${fmtTokens(total.completion)}↓`); },
+    onFallback: (from, to) => ui.info([c.dim(`fallback: ${from} failed, using ${to}`)])
   });
 
   if (!config.apiKey && !/localhost|127\.0\.0\.1/.test(config.baseUrl)) {
     ui.info([c.yellow("No API key set.") + " Use --api-key, PINE_API_KEY, or ~/.pine/config.json."]);
   }
+
+  const walkFiles = (dir, limit = 800) => {
+    const out = [];
+    const skip = new Set([".git", "node_modules", "target", "dist", "build", ".next", ".pine"]);
+    const walk = (d, prefix = "") => {
+      let entries = [];
+      try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+      for (const e of entries) {
+        if (out.length >= limit) return;
+        if (skip.has(e.name)) continue;
+        const rel = prefix ? `${prefix}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(path.join(d, e.name), rel);
+        else out.push(rel);
+      }
+    };
+    walk(dir);
+    return out;
+  };
+
+  // @path mentions -> append the file contents to the prompt
+  const expandMentions = (text) => {
+    const names = [...text.matchAll(/@([\w./-]+)/g)].map((m) => m[1]);
+    if (!names.length) return { text, attached: [] };
+    const parts = [];
+    const attached = [];
+    for (const name of new Set(names)) {
+      const file = path.resolve(cwd, name);
+      if (!file.startsWith(cwd) || !fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
+      let body = "";
+      try { body = fs.readFileSync(file, "utf8"); } catch { continue; }
+      if (body.length > 40000) body = body.slice(0, 40000) + "\n…(truncated)";
+      parts.push(`--- ${name} ---\n${body}`);
+      attached.push(name);
+    }
+    if (!parts.length) return { text, attached: [] };
+    return { text: `${text}\n\nAttached files:\n${parts.join("\n\n")}`, attached };
+  };
+
+  const customCommands = () => {
+    const out = new Map();
+    const dirs = [path.join(cwd, ".pine", "commands"), path.join(os.homedir(), ".pine", "commands")];
+    for (const dir of dirs) {
+      let files = [];
+      try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".md")); } catch { continue; }
+      for (const f of files) {
+        try {
+          const body = fs.readFileSync(path.join(dir, f), "utf8").trim();
+          const name = f.replace(/\.md$/, "");
+          if (!out.has(name)) out.set(name, body);
+        } catch {}
+      }
+    }
+    return out;
+  };
+
+  const formatAfterEdit = (file) => {
+    if (!config.formatCommand) return;
+    try {
+      execFileSync("sh", ["-c", config.formatCommand.replace(/\{file\}/g, JSON.stringify(file))], { cwd, timeout: 20000 });
+    } catch {}
+  };
+
+  postWriteHook = (file) => formatAfterEdit(file);
 
   const listOf = (k) => (Array.isArray(config[k]) ? config[k] : []);
   const setList = (k, v) => { config[k] = v; saveConfig({ [k]: v }); };
@@ -514,12 +586,93 @@ export async function main() {
       say(c.dim(mcpLines(mcp.summary())));
       return { lines: out };
     }
-    if (text === "/config") {
+    if (cmd === "/diff") {
+      const only = text.slice(5).trim();
+      let gitOk = false;
+      try {
+        const args = ["--no-pager", "diff", "--stat"];
+        if (only) args.push(only);
+        const stat = execFileSync("git", args, { cwd, encoding: "utf8", timeout: 10000 });
+        if (stat.trim()) {
+          gitOk = true;
+          say(stat.trim());
+          const lines = execFileSync("git", ["--no-pager", "diff", only].filter(Boolean), { cwd, encoding: "utf8", timeout: 10000 }).split("\n");
+          const shown = lines.slice(0, 200).map((l) =>
+            l.startsWith("+") && !l.startsWith("+++") ? c.green(l)
+              : l.startsWith("-") && !l.startsWith("---") ? c.red(l)
+              : l.startsWith("@@") ? c.cyan(l) : l);
+          for (const l of shown) say(l);
+        }
+      } catch { gitOk = false; }
+      if (!gitOk) {
+        // no git (or clean tree): compare the session backups with the working tree
+        const changed = [];
+        const walk = (d, prefix = "") => {
+          for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+            const src = path.join(d, e.name), rel = path.join(prefix, e.name);
+            if (e.isDirectory()) walk(src, rel);
+            else {
+              const cur = path.join(cwd, rel);
+              const before = fs.readFileSync(src, "utf8");
+              const now = fs.existsSync(cur) ? fs.readFileSync(cur, "utf8") : "";
+              if (before !== now) changed.push({ rel, before, now });
+            }
+          }
+        };
+        try { walk(backupDir); } catch {}
+        if (!changed.length) say(c.dim("No changes in this session."));
+        for (const ch of changed) {
+          say(c.bold(ch.rel));
+          for (const l of ch.before.split("\n")) if (l.trim()) say(c.red("- " + l));
+          for (const l of ch.now.split("\n")) if (l.trim()) say(c.green("+ " + l));
+        }
+      }
+      return { lines: out };
+    }
+    if (text === "/doctor") {
+      const rows = [
+        ["pine", VERSION], ["node", process.version], ["platform", `${process.platform} ${process.arch}`],
+        ["TERM", process.env.TERM || "(unset)"], ["TERM_PROGRAM", process.env.TERM_PROGRAM || "(unset)"],
+        ["tty", `${Boolean(process.stdin.isTTY)}/${Boolean(process.stdout.isTTY)}`],
+        ["size", `${process.stdout.columns || "?"}x${process.stdout.rows || "?"}`],
+        ["model", config.model], ["baseUrl", config.baseUrl], ["apiKey", config.apiKey ? "set" : "none"],
+        ["fallbacks", (config.fallbackModels || []).join(", ") || "(none)"],
+        ["format hook", config.formatCommand || "(none)"],
+        ["mcp servers", mcp.summary().filter((x) => x.status === "ready").length + "/" + mcp.summary().length],
+        ["sessions", String(listSessions().length)],
+        ["cwd", cwd], ["config", configPath]
+      ];
+      for (const [k, v] of rows) say(c.dim(k.padEnd(13)) + " " + v);
+      return { lines: out };
+    }
+    if (cmd === "/share") {
+      const file = text.slice(6).trim() || `pine-session-${Date.now()}.json`;
+      const dest = path.resolve(cwd, file);
+      try {
+        const payload = { id: sessionId, title: sessionTitle(agent.messages), updatedAt: Date.now(), model: config.model, messages: agent.messages };
+        fs.writeFileSync(dest, JSON.stringify(payload, null, 2));
+        say(c.dim("Shared session → " + dest));
+      } catch (e) { say(c.red("error: ") + (e.message || e)); }
+      return { lines: out };
+    }
+    if (cmd === "/config") {
       const k = ["not set", "set"][Number(Boolean(config.apiKey))];
       say(c.dim(`model: ${config.model}\nbaseUrl: ${config.baseUrl}\napiKey: ${k}\ncwd: ${cwd}\nmode: ${agent.mode}`));
       return { lines: out };
     }
-    if (text.startsWith("/")) { say(c.dim("Unknown command — try /help")); return { lines: out }; }
+    if (text.startsWith("/")) {
+      const custom = customCommands().get(cmd.slice(1));
+      if (custom) {
+        const args = text.slice(cmd.length).trim();
+        const prompt = custom.replace(/\$ARGUMENTS/g, args);
+        lastPrompt = text;
+        try { await agent.run(prompt); } catch (e) { say(c.red("error: ") + (e.message || e)); }
+        say(c.dim(`custom command: ${cmd}`));
+        return { lines: out };
+      }
+      say(c.dim("Unknown command — try /help"));
+      return { lines: out };
+    }
     return null;
   }
 
@@ -762,9 +915,10 @@ export async function main() {
           return;
         }
         lastPrompt = text;
-        tui.user(text);
+        const { text: expanded, attached } = expandMentions(text);
+        tui.user(attached.length ? `${text}  ${c.dim(`(+${attached.length} file${attached.length > 1 ? "s" : ""})`)}` : text);
         tui.setBusy(true, "thinking…");
-        try { await agent.run(text); }
+        try { await agent.run(expanded); }
         catch (e) { if (!/aborted/i.test(e.message || "")) tui.error(e.message || String(e)); }
         finally { tui.endStream(); tui.setBusy(false); touchSession(); }
       }
@@ -808,8 +962,10 @@ export async function main() {
       continue;
     }
     lastPrompt = text;
+    const { text: expandedPrompt, attached } = expandMentions(text);
+    if (attached.length) console.log(c.dim(`attached: ${attached.join(", ")}`));
     const stop = spinner("thinking…");
-    try { await agent.run(text); }
+    try { await agent.run(expandedPrompt); }
     catch (e) { ui.error(e.message || String(e)); }
     finally { stop(); }
   }

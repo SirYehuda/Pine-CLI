@@ -223,3 +223,15 @@ pub fn tool_name(server: &str, tool: &str) -> String {
     let full = format!("mcp__{}__{}", clean(server), clean(tool));
     full.chars().take(64).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::tool_name;
+
+    #[test]
+    fn tool_names_are_sanitised() {
+        assert_eq!(tool_name("mock", "add"), "mcp__mock__add");
+        assert_eq!(tool_name("my server", "do.thing"), "mcp__my_server__do_thing");
+        assert!(tool_name("x", &"a".repeat(100)).len() <= 64);
+    }
+}

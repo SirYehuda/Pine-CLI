@@ -14,7 +14,9 @@ export function loadConfig() {
     theme: process.env.PINE_THEME || file.theme || "",
     pinnedModels: Array.isArray(file.pinnedModels) ? file.pinnedModels : [],
     permissions: file.permissions && typeof file.permissions === "object" ? file.permissions : {},
-    recentModels: Array.isArray(file.recentModels) ? file.recentModels : []
+    recentModels: Array.isArray(file.recentModels) ? file.recentModels : [],
+    fallbackModels: Array.isArray(file.fallbackModels) ? file.fallbackModels : (process.env.PINE_FALLBACK_MODELS ? process.env.PINE_FALLBACK_MODELS.split(",").map((x) => x.trim()).filter(Boolean) : []),
+    formatCommand: process.env.PINE_FORMAT || file.formatCommand || ""
   };
 }
 export function saveConfig(cfg) {

@@ -120,3 +120,31 @@ pub fn save(c: &Config) {
         let _ = std::fs::write(config_path(), s);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn permissions_cycle() {
+        let mut p = Permissions::default();
+        assert_eq!(p.edit, "ask");
+        assert!(!p.allows("edit"));
+        if p.cycle("edit") == "allow" {
+            assert!(p.allows("edit"));
+        }
+        p.cycle("edit"); // -> deny
+        assert!(p.denies("edit"));
+        p.cycle("edit"); // -> ask
+        assert_eq!(p.edit, "ask");
+    }
+
+    #[test]
+    fn permissions_serialize() {
+        let p = Permissions { edit: "allow".into(), bash: "deny".into() };
+        let json = serde_json::to_string(&p).unwrap();
+        let back: Permissions = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.edit, "allow");
+        assert_eq!(back.bash, "deny");
+    }
+}

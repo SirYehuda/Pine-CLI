@@ -146,6 +146,7 @@ struct Ui {
     pending_ask: Option<(String, Sender<bool>)>,
     theme: Theme,
     model: String,
+    last_prompt: String,
 }
 
 impl Ui {
@@ -168,6 +169,7 @@ impl Ui {
             pending_ask: None,
             theme: theme::get(theme_name),
             model: model.to_string(),
+            last_prompt: String::new(),
         }
     }
 
@@ -402,44 +404,13 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                                 ui.hist_idx = None;
                                 ui.scroll = 0;
                                 if text.starts_with('/') {
-                                    if run_slash(agent, &text, &mut ui, &mut session_id) == SlashOutcome::Quit {
-                                        break 'outer;
+                                    match run_slash(agent, &text, &mut ui, &mut session_id) {
+                                        SlashOutcome::Quit => break 'outer,
+                                        SlashOutcome::Run(p) => start_run(agent, &mut ui, &tx, &p),
+                                        SlashOutcome::Continue => {}
                                     }
                                 } else {
-                                    ui.push(Kind::User, &text);
-                                    ui.busy = true;
-                                    ui.status.clear();
-                                    let tx2 = tx.clone();
-                                    let prompt = text.clone();
-                                    let cfg = agent.cfg.clone();
-                                    let cwd = agent.cwd.clone();
-                                    let mode = agent.mode.clone();
-                                    let auto = agent.auto_approve;
-                                    let mut history = agent.messages.clone();
-                                    thread::spawn(move || {
-                                        let mut a = Agent::new(cfg, cwd, &mode, auto);
-                                        a.messages = history;
-                                        a.mcp = Some(crate::mcp::McpManager::load());
-                                        let (ask_tx, ask_rx) = channel::<bool>();
-                                        let mut ask = |q: &str| {
-                                            let _ = tx2.send(Ev::Ask(q.to_string(), ask_tx.clone()));
-                                            ask_rx.recv().unwrap_or(false)
-                                        };
-                                        let tx3 = tx2.clone();
-                                        let mut on_delta = |t: &str| {
-                                            let _ = tx3.send(Ev::Delta(t.to_string()));
-                                        };
-                                        let tx4 = tx2.clone();
-                                        let mut on_tool = |n: &str, s: &str| {
-                                            let _ = tx4.send(Ev::Tool(n.to_string(), s.to_string()));
-                                        };
-                                        let tx5 = tx2.clone();
-                                        let mut on_result = |r: &str| {
-                                            let _ = tx5.send(Ev::ToolResult(r.to_string()));
-                                        };
-                                        let res = a.run(&prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask);
-                                        let _ = tx2.send(Ev::Done(res, a.messages.clone()));
-                                    });
+                                    start_run(agent, &mut ui, &tx, &text);
                                 }
                             }
                         }
@@ -549,6 +520,44 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
     Ok(())
 }
 
+fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
+    ui.last_prompt = text.to_string();
+    ui.push(Kind::User, text);
+    ui.busy = true;
+    ui.status.clear();
+    let tx2 = tx.clone();
+    let prompt = text.to_string();
+    let cfg = agent.cfg.clone();
+    let cwd = agent.cwd.clone();
+    let mode = agent.mode.clone();
+    let auto = agent.auto_approve;
+    let history = agent.messages.clone();
+    thread::spawn(move || {
+        let mut a = Agent::new(cfg, cwd, &mode, auto);
+        a.messages = history;
+        a.mcp = Some(crate::mcp::McpManager::load());
+        let (ask_tx, ask_rx) = channel::<bool>();
+        let mut ask = |q: &str| {
+            let _ = tx2.send(Ev::Ask(q.to_string(), ask_tx.clone()));
+            ask_rx.recv().unwrap_or(false)
+        };
+        let tx3 = tx2.clone();
+        let mut on_delta = |t: &str| {
+            let _ = tx3.send(Ev::Delta(t.to_string()));
+        };
+        let tx4 = tx2.clone();
+        let mut on_tool = |n: &str, s: &str| {
+            let _ = tx4.send(Ev::Tool(n.to_string(), s.to_string()));
+        };
+        let tx5 = tx2.clone();
+        let mut on_result = |r: &str| {
+            let _ = tx5.send(Ev::ToolResult(r.to_string()));
+        };
+        let res = a.run(&prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask);
+        let _ = tx2.send(Ev::Done(res, a.messages.clone()));
+    });
+}
+
 fn palette_items() -> Vec<(String, String)> {
     vec![
         ("/help".into(), "Show the command list".into()),
@@ -574,6 +583,7 @@ fn palette_items() -> Vec<(String, String)> {
 enum SlashOutcome {
     Continue,
     Quit,
+    Run(String),
 }
 
 fn handle_dialog_key(
@@ -826,6 +836,85 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 Err(e) => ui.push(Kind::Error, &format!("update check failed: {e}")),
             }
         }
+        "save" => {
+            let name = if arg.is_empty() { "pine-transcript.md".to_string() } else { arg.to_string() };
+            let path = agent.cwd.join(&name);
+            let mut body = String::from("# pine transcript\n\n");
+            for m in agent.messages.iter().skip(1) {
+                let role = m["role"].as_str().unwrap_or("");
+                if let Some(content) = m["content"].as_str() {
+                    if !content.trim().is_empty() {
+                        body.push_str(&format!("## {role}\n\n{content}\n\n"));
+                    }
+                }
+            }
+            match std::fs::write(&path, body) {
+                Ok(_) => ui.push(Kind::Info, &format!("Saved {}", path.display())),
+                Err(e) => ui.push(Kind::Error, &format!("save failed: {e}")),
+            }
+        }
+        "undo" => {
+            let dir = crate::tools::backup_dir();
+            let mut restored = 0usize;
+            fn walk(from: &std::path::Path, to: &std::path::Path, restored: &mut usize) {
+                let entries = match std::fs::read_dir(from) {
+                    Ok(e) => e,
+                    Err(_) => return,
+                };
+                for e in entries.filter_map(|e| e.ok()) {
+                    let p = e.path();
+                    if p.is_dir() {
+                        walk(&p, &to.join(e.file_name()), restored);
+                    } else {
+                        let dst = to.join(e.file_name());
+                        if let Some(parent) = dst.parent() {
+                            let _ = std::fs::create_dir_all(parent);
+                        }
+                        if std::fs::copy(&p, &dst).is_ok() {
+                            *restored += 1;
+                        }
+                    }
+                }
+            }
+            walk(&dir, &agent.cwd, &mut restored);
+            if restored == 0 {
+                ui.push(Kind::Info, "Nothing to undo.");
+            } else {
+                ui.push(Kind::Info, &format!("Restored {restored} file(s) from the last change."));
+            }
+        }
+        "retry" => {
+            if ui.last_prompt.is_empty() {
+                ui.push(Kind::Info, "Nothing to retry yet.");
+            } else {
+                return SlashOutcome::Run(ui.last_prompt.clone());
+            }
+        }
+        "init" => {
+            let p = agent.cwd.join(".pinerules");
+            if p.exists() {
+                ui.push(Kind::Info, ".pinerules already exists — delete it first to regenerate.");
+            } else {
+                return SlashOutcome::Run("Write a concise .pinerules for this project: how to build, test and lint, the code style, and anything a new contributor must know. Use write_file on .pinerules. Keep it a dozen lines max, no preamble.".into());
+            }
+        }
+        "doctor" => {
+            for l in [
+                format!("pine     {}", crate::VERSION),
+                format!("platform {} / {}", std::env::consts::OS, std::env::consts::ARCH),
+                format!("model    {}", agent.cfg.model),
+                format!("baseUrl  {}", agent.cfg.base_url),
+                format!("apiKey   {}", if agent.cfg.api_key.is_empty() { "none" } else { "set" }),
+                format!("theme    {}", agent.cfg.theme),
+                format!("edits    {}", agent.cfg.permissions.edit),
+                format!("shell    {}", agent.cfg.permissions.bash),
+                format!("sessions {}", sessions::list().len()),
+                format!("cwd      {}", agent.cwd.display()),
+                format!("mcp.json {}", crate::mcp::config_path().display()),
+            ] {
+                ui.push(Kind::Info, &l);
+            }
+        }
         "stats" => {
             for l in [
                 format!("model    {}", agent.cfg.model),
@@ -839,9 +928,35 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 ui.push(Kind::Info, &l);
             }
         }
-        other => ui.push(Kind::Info, &format!("Unknown command: /{other} — try /help")),
+        other => {
+            let custom = load_custom_command(&agent.cwd, other);
+            match custom {
+                Some(body) => {
+                    let args = arg.to_string();
+                    let prompt = body.replace("$ARGUMENTS", &args);
+                    return SlashOutcome::Run(prompt);
+                }
+                None => ui.push(Kind::Info, &format!("Unknown command: /{other} — try /help")),
+            }
+        }
     }
     SlashOutcome::Continue
+}
+
+/// Markdown prompt templates from .pine/commands/<name>.md (project, then home).
+fn load_custom_command(cwd: &std::path::Path, name: &str) -> Option<String> {
+    let mut dirs = vec![cwd.join(".pine").join("commands")];
+    dirs.push(crate::config::pine_dir().join("commands"));
+    for d in dirs {
+        for ext in ["md", "txt"] {
+            if let Ok(text) = std::fs::read_to_string(d.join(format!("{name}.{ext}"))) {
+                if !text.trim().is_empty() {
+                    return Some(text.trim().to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn check_update() -> Result<Option<String>, String> {

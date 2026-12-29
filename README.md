@@ -121,6 +121,18 @@ so any OpenAI-compatible endpoint (TokenHarbor, OpenRouter, Ollama, vLLM...) wor
 pine is free and MIT-licensed. If it saves you time: **[sponsor it on GitHub](https://github.com/sponsors/SirYehuda)** —
 or help for free by starring ⭐ the repo, telling one person, or opening an issue / PR (see [SPONSORS.md](SPONSORS.md)).
 
+## What's new in 0.5
+
+- **`@file` mentions** — type `@` in the input, `Tab` completes paths; the file's contents are attached to your message
+- **Token usage** in the status bar (`1.2k↑ 300↓`) and per-session totals in `/stats`
+- **`/diff [file]`** — colourised `git diff` of what changed (falls back to comparing this session's backups)
+- **`/doctor`** — environment, endpoint, keys, MCP and config report
+- **`/share`** — export the current session as JSON
+- **Custom commands** — drop `review.md` into `.pine/commands/` and it becomes `/review` (`$ARGUMENTS` is replaced)
+- **Formatter hook** — `"formatCommand": "npx prettier --write {file}"` in `~/.pine/config.json` runs after each edit
+- **Model fallback chain** — `"fallbackModels": ["…"]` or `PINE_FALLBACK_MODELS=…` retries the next model on failure
+- **Rust build**: `-p/--print`, `/init`, `/save`, `/undo`, `/retry`, `/doctor`, custom commands, file backups
+
 ## Install
 
 ```sh

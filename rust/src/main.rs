@@ -13,7 +13,7 @@ use config::Config;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = "0.5.0";
 
 fn help() {
     println!(
@@ -46,6 +46,7 @@ Keys (full-screen UI)
 struct Args {
     yes: bool,
     plain: bool,
+    print: bool,
     mode: String,
     model: Option<String>,
     base_url: Option<String>,
@@ -58,6 +59,7 @@ fn parse_args() -> Option<Args> {
     let mut a = Args {
         yes: false,
         plain: false,
+        print: false,
         mode: "code".into(),
         model: None,
         base_url: None,
@@ -82,6 +84,7 @@ fn parse_args() -> Option<Args> {
             }
             "-y" | "--yes" => a.yes = true,
             "--plain" => a.plain = true,
+            "-p" | "--print" => a.print = true,
             "-m" | "--mode" => {
                 i += 1;
                 if let Some(v) = argv.get(i) {
@@ -144,10 +147,14 @@ fn main() {
         "code".into()
     };
 
+    let _ = std::fs::remove_dir_all(tools::backup_dir());
+    let _ = std::fs::create_dir_all(tools::backup_dir());
+
     let mut agent = Agent::new(cfg, cwd.clone(), &mode, args.yes);
     agent.mcp = Some(mcp::McpManager::load());
 
     if let Some(prompt) = &args.prompt {
+        let quiet = args.print;
         let mut ask = |q: &str| {
             print!("\n? {q} [y/N] ");
             let _ = io::stdout().flush();
@@ -156,15 +163,25 @@ fn main() {
             matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
         };
         let mut on_delta = |t: &str| {
-            print!("{t}");
-            let _ = io::stdout().flush();
+            if !quiet {
+                print!("{t}");
+                let _ = io::stdout().flush();
+            }
         };
         let mut on_tool = |name: &str, summary: &str| {
-            println!("\n\x1b[2m⚙ {name} {summary}\x1b[0m");
+            if !quiet {
+                println!("\n\x1b[2m⚙ {name} {summary}\x1b[0m");
+            }
         };
         let mut on_result = |_r: &str| {};
         match agent.run(prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask) {
-            Ok(_) => println!(),
+            Ok(text) => {
+                if quiet {
+                    println!("{text}");
+                } else {
+                    println!();
+                }
+            }
             Err(e) => eprintln!("\nerror: {e}"),
         }
         return;
