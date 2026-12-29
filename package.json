@@ -1,6 +1,6 @@
 {
   "name": "pine-agent",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Pine \u2014 a small terminal coding agent with a full-screen UI, providers, sessions and MCP support (OpenAI-compatible).",
   "type": "module",
   "bin": {

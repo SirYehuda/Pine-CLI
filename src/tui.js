@@ -78,6 +78,7 @@ export function createTui({ version, config, commands, getCwd, getMode, getAutoA
     { group: "Permissions", label: "Allow all commands", hint: "ctrl+x a", action: { type: "perm", value: "allow" } },
     { group: "Permissions", label: "Ask before every tool", action: { type: "perm", value: "ask" } },
     { group: "Permissions", label: "Deny edits and shell", action: { type: "perm", value: "deny" } },
+    { group: "System", label: "Check for updates", hint: "/update", action: { type: "slash", text: "/update" } },
     { group: "System", label: "MCP servers", hint: "/mcp", action: { type: "page", page: "mcp" } },
     { group: "System", label: "Themes", action: { type: "page", page: "themes" } },
     { group: "System", label: "Usage statistics", action: { type: "page", page: "usage" } },

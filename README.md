@@ -86,6 +86,7 @@ Or save settings in `~/.pine/config.json` (`apiKey`, `model`, `baseUrl`).
 | `/clear` | Clear the chat history |
 | `/allow [all\|ask\|deny]` | Permission policy for edits and shell commands |
 | `/mcp [reload]` | List MCP servers + their tools, or reconnect them |
+| `/update` | Check GitHub/npm for a newer pine, then `git pull` (clone) or `npm i -g pine-agent@latest`; suggested at startup when one exists |
 | `/restart` | Restart pine in place — reloads code and config, fresh session |
 | `/config` | Show config (API key hidden) |
 | `/exit` | Quit |

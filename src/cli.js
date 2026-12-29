@@ -11,11 +11,12 @@ import { fetchModels, fetchModelInfo, printModels } from "./models.js";
 import { listSessions, saveSession, loadSession, newSessionId, sessionTitle, deleteSession } from "./sessions.js";
 import { McpManager, loadMcpConfig, MCP_CONFIG_PATH } from "./mcp.js";
 import { PROVIDERS, providerStatus } from "./providers.js";
+import { checkForUpdate, applyUpdate, installMode, currentVersion } from "./update.js";
 import { createTui } from "./tui.js";
 import { THEMES, setTheme, themeName } from "./ui.js";
 import { c, spinner } from "./ui.js";
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 const COMMANDS = [
   { name: "/help", desc: "Show the command list" },
@@ -33,6 +34,7 @@ const COMMANDS = [
   { name: "/clear", desc: "Clear the chat history" },
   { name: "/retry", desc: "Re-run your last request" },
   { name: "/config", desc: "Show config (key hidden)" },
+  { name: "/update", desc: "Check for a newer pine and install it" },
   { name: "/restart", desc: "Restart pine (picks up code and config changes)" },
   { name: "/exit", desc: "Quit" }
 ];
@@ -276,6 +278,13 @@ export async function main() {
   const setList = (k, v) => { config[k] = v; saveConfig({ [k]: v }); };
   const pushRecent = (id) => setList("recentModels", [id, ...listOf("recentModels").filter((x) => x !== id)].slice(0, 6));
 
+  const checkUpdatesAtStart = async () => {
+    try {
+      const info = await checkForUpdate(6000);
+      if (info.available) ui.info([c.yellow(`Update available: ${info.current} → ${info.latest}`) + c.dim("   run /update")]);
+    } catch {}
+  };
+
   // ---- MCP servers ----
   const startMcp = async () => {
     const defs = loadMcpConfig();
@@ -456,6 +465,26 @@ export async function main() {
       };
       try { walk(backupDir); } catch {}
       say(c.dim(restored ? `Restored ${restored} file(s) from the last change.` : "Nothing to undo."));
+      return { lines: out };
+    }
+    if (cmd === "/update") {
+      say(c.dim(`current ${currentVersion()} (${installMode()} install)`));
+      let info = null;
+      try { info = await checkForUpdate(); }
+      catch (e) { say(c.red("error: ") + `could not check for updates (${e.message || e})`); return { lines: out }; }
+      say(c.dim(`latest  ${info.latest} · via ${info.source}`));
+      if (!info.available) { say(c.green("Already up to date.")); return { lines: out }; }
+      const ok = await ui.confirm(`Update pine to ${info.latest}?`);
+      if (!ok) { say(c.dim("Cancelled.")); return { lines: out }; }
+      try {
+        const log = applyUpdate();
+        say(c.green(`Updated to ${info.latest}.`));
+        if (log) say(c.dim(log.split("\n").slice(-3).join("\n")));
+        say(c.dim(useTui ? "Run /restart to load the new code." : "Restart pine to load the new code."));
+      } catch (e) {
+        say(c.red("error: ") + `update failed (${e.message || e})`);
+        say(c.dim("Try: git pull  (clone) or npm install -g pine-agent@latest"));
+      }
       return { lines: out };
     }
     if (cmd === "/allow") {
@@ -744,11 +773,13 @@ export async function main() {
     process.on("unhandledRejection", bail);
     tui.start();
     startMcp().catch(() => {});
+    checkUpdatesAtStart().catch(() => {});
     return;
   }
 
   // ---- plain REPL ----
   await startMcp().catch(() => {});
+  checkUpdatesAtStart().catch(() => {});
 
   if (rl.input?.isTTY && typeof rl.input.on === "function") {
     rl.input.on("keypress", (str, key) => {
