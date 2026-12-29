@@ -2,6 +2,8 @@ mod agent;
 mod api;
 mod config;
 mod providers;
+mod sessions;
+mod theme;
 mod tools;
 mod tui;
 

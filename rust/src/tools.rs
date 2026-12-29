@@ -74,12 +74,21 @@ pub fn run(
     root: &Path,
     read_only: bool,
     auto_approve: bool,
+    perms: &crate::config::Permissions,
     ask: &mut dyn FnMut(&str) -> bool,
 ) -> String {
     let s = |k: &str| args[k].as_str().unwrap_or("").to_string();
 
     if read_only && matches!(name, "write_file" | "edit_file" | "run_command") {
         return format!("Error: {name} is disabled in this mode (read-only).");
+    }
+    let category = match name {
+        "run_command" => "bash",
+        "write_file" | "edit_file" => "edit",
+        _ => "",
+    };
+    if !category.is_empty() && perms.denies(category) {
+        return format!("{name} denied: permission for \"{category}\" is set to deny.");
     }
 
     match name {
@@ -120,7 +129,7 @@ pub fn run(
                 return "Error: path is outside the project directory".into();
             }
             let content = s("content");
-            if !auto_approve && !ask(&format!("Write {} ({} chars)?", file.display(), content.len())) {
+            if !auto_approve && !perms.allows(category) && !ask(&format!("Write {} ({} chars)?", file.display(), content.len())) {
                 return "Skipped by user".into();
             }
             if let Some(parent) = file.parent() {
@@ -138,7 +147,7 @@ pub fn run(
             }
             let old = s("old_text");
             let new = s("new_text");
-            if !auto_approve && !ask(&format!("Edit {}?", file.display())) {
+            if !auto_approve && !perms.allows(category) && !ask(&format!("Edit {}?", file.display())) {
                 return "Skipped by user".into();
             }
             match fs::read_to_string(&file) {
@@ -192,7 +201,7 @@ pub fn run(
         }
         "run_command" => {
             let cmd = s("command");
-            if !auto_approve && !ask(&format!("Run: {cmd}")) {
+            if !auto_approve && !perms.allows(category) && !ask(&format!("Run: {cmd}")) {
                 return "Skipped by user".into();
             }
             match Command::new("sh").arg("-c").arg(&cmd).current_dir(root).output() {

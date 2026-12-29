@@ -129,6 +129,7 @@ impl Agent {
                     &self.cwd,
                     self.read_only(),
                     self.auto_approve,
+                    &self.cfg.permissions,
                     ask,
                 );
                 on_tool_result(&out);

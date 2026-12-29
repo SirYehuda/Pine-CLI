@@ -11,6 +11,52 @@ pub struct Config {
     pub model: String,
     #[serde(default)]
     pub theme: String,
+    #[serde(rename = "pinnedModels", default)]
+    pub pinned: Vec<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Permissions {
+    #[serde(default = "default_perm")]
+    pub edit: String,
+    #[serde(default = "default_perm")]
+    pub bash: String,
+}
+
+fn default_perm() -> String {
+    "ask".into()
+}
+
+impl Default for Permissions {
+    fn default() -> Self {
+        Permissions { edit: "ask".into(), bash: "ask".into() }
+    }
+}
+
+impl Permissions {
+    /// "allow" skips the prompt, "deny" blocks, "ask" prompts.
+    pub fn allows(&self, category: &str) -> bool {
+        let p = if category == "bash" { &self.bash } else { &self.edit };
+        p == "allow"
+    }
+    pub fn denies(&self, category: &str) -> bool {
+        let p = if category == "bash" { &self.bash } else { &self.edit };
+        p == "deny"
+    }
+    pub fn cycle(&mut self, category: &str) -> String {
+        let next = {
+            let cur = if category == "bash" { &self.bash } else { &self.edit };
+            match cur.as_str() {
+                "ask" => "allow",
+                "allow" => "deny",
+                _ => "ask",
+            }
+        };
+        if category == "bash" { self.bash = next.into() } else { self.edit = next.into() }
+        next.to_string()
+    }
 }
 
 pub fn home() -> PathBuf {
