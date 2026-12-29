@@ -114,6 +114,13 @@ Or save settings in `~/.pine/config.json` (`apiKey`, `model`, `baseUrl`).
 Slash commands tab-complete, and the base URL also falls back to `OPENAI_BASE_URL` / `OPENAI_API_BASE`,
 so any OpenAI-compatible endpoint (TokenHarbor, OpenRouter, Ollama, vLLM...) works out of the box.
 
+## Support
+
+[![Sponsor](https://img.shields.io/badge/sponsor-SirYehuda-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/SirYehuda)
+
+pine is free and MIT-licensed. If it saves you time: **[sponsor it on GitHub](https://github.com/sponsors/SirYehuda)** —
+or help for free by starring ⭐ the repo, telling one person, or opening an issue / PR (see [SPONSORS.md](SPONSORS.md)).
+
 ## Install
 
 ```sh
