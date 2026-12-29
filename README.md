@@ -168,3 +168,4 @@ It reads the same `~/.pine/config.json`, supports the same tools
 (`list_files`, `read_file`, `write_file`, `edit_file`, `search_files`,
 `run_command`), the same modes, and the same slash commands
 (`/model`, `/models`, `/mode`, `/cwd`, `/rules`, `/stats`, `/clear`, `/exit`).
+
