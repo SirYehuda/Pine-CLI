@@ -47,6 +47,7 @@ enum DlgKind {
     Connect,
     Sessions,
     Themes,
+    Models,
 }
 
 struct Dlg {
@@ -54,6 +55,29 @@ struct Dlg {
     title: String,
     items: Vec<(String, String)>,
     idx: usize,
+    query: String,
+    free_only: bool,
+}
+
+impl Dlg {
+    fn new(kind: DlgKind, title: &str, items: Vec<(String, String)>) -> Self {
+        Dlg { kind, title: title.to_string(), items, idx: 0, query: String::new(), free_only: false }
+    }
+
+    /// Items after applying the typed query (and the free-only toggle for models).
+    fn visible(&self) -> Vec<(String, String)> {
+        let q = self.query.trim().to_lowercase();
+        self.items
+            .iter()
+            .filter(|(label, hint)| {
+                if self.kind == DlgKind::Models && self.free_only && !(label.to_lowercase().contains("free") || hint.to_lowercase().contains("free")) {
+                    return false;
+                }
+                q.is_empty() || format!("{label} {hint}").to_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect()
+    }
 }
 
 const HINTS: &str =
@@ -150,6 +174,7 @@ struct Ui {
     usage: (u64, u64),
     completion: Option<Vec<String>>,
     completion_idx: usize,
+    prompt: Option<(String, String, Box<dyn FnOnce(String)>)>,
 }
 
 impl Ui {
@@ -176,6 +201,7 @@ impl Ui {
             usage: (0, 0),
             completion: None,
             completion_idx: 0,
+            prompt: None,
         }
     }
 
@@ -333,13 +359,14 @@ impl Ui {
         // input line
         let y_in = transcript_h + 2;
         let inner = w.saturating_sub(4);
-        let shown = if self.input.chars().count() > inner {
-            self.input
-                .chars()
-                .skip(self.input.chars().count() - inner)
-                .collect::<String>()
+        let shown_src: String = match &self.prompt {
+            Some((_, value, _)) => value.clone(),
+            None => self.input.clone(),
+        };
+        let shown = if shown_src.chars().count() > inner {
+            shown_src.chars().skip(shown_src.chars().count() - inner).collect::<String>()
         } else {
-            self.input.clone()
+            shown_src
         };
         let filled = format!("{}{}", shown, " ".repeat(inner.saturating_sub(vlen(&shown))));
         out.push_str(&format!(
@@ -370,12 +397,17 @@ impl Ui {
 
         // footer
         let y_foot = transcript_h + 3;
-        let footer = if let Some((q, _)) = &self.pending_ask {
+        let footer = if let Some((q, _, _)) = &self.prompt {
+            format!(" {q}{}", "")
+        } else if let Some((q, _)) = &self.pending_ask {
             format!(" {q} [y/N]")
         } else if !self.status.is_empty() {
             self.status.clone()
         } else if let Some(d) = &self.dlg {
-            format!(" {} — ↑↓ choose · enter select · esc close", d.title)
+            let extra = if d.kind == DlgKind::Models {
+                format!("{}{}", if d.free_only { " · free only" } else { "" }, if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) })
+            } else if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) };
+            format!(" {}{} — ↑↓ choose · enter select · esc close", d.title, extra)
         } else {
             HINTS.to_string()
         };
@@ -388,14 +420,15 @@ impl Ui {
 
         // dialog overlay
         if let Some(d) = &self.dlg {
-            let max = d.items.len().min(7);
-            let start = d.idx.saturating_sub(2).min(d.items.len().saturating_sub(max));
+            let items = d.visible();
+            let max = items.len().min(7);
+            let start = d.idx.saturating_sub(2).min(items.len().saturating_sub(max));
             for i in 0..max {
                 let idx = start + i;
-                if idx >= d.items.len() {
+                if idx >= items.len() {
                     break;
                 }
-                let (label, hint) = &d.items[idx];
+                let (label, hint) = &items[idx];
                 let text = format!(
                     " {}{} {}",
                     if idx == d.idx { "▸ " } else { "  " },
@@ -412,7 +445,10 @@ impl Ui {
             }
         }
 
-        let cx = 4 + self.cursor.min(inner);
+        let cx = match &self.prompt {
+            Some((_, value, _)) => 4 + value.chars().count().min(inner),
+            None => 4 + self.cursor.min(inner),
+        };
         out.push_str(&format!("\x1b[{};{}H\x1b[?25h", y_in, cx));
         let mut stdout = stdout();
         let _ = stdout.write_all(out.as_bytes());
@@ -439,6 +475,23 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                     let _ = respond.send(yes);
                     continue;
                 }
+                if ui.prompt.is_some() {
+                    let (_, value, _) = ui.prompt.as_mut().unwrap();
+                    match code {
+                        KeyCode::Esc => ui.prompt = None,
+                        KeyCode::Enter => {
+                            let (_, value, cb) = ui.prompt.take().unwrap();
+                            cb(value);
+                        }
+                        KeyCode::Backspace => {
+                            value.pop();
+                        }
+                        KeyCode::Char('u') if modifiers.contains(KeyModifiers::CONTROL) => value.clear(),
+                        KeyCode::Char(c) if !modifiers.contains(KeyModifiers::CONTROL) => value.push(c),
+                        _ => {}
+                    }
+                    continue;
+                }
                 if ui.dlg.is_some() {
                     if handle_dialog_key(agent, &mut ui, code, modifiers, &mut session_id) {
                         break 'outer;
@@ -462,12 +515,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                         }
                         KeyCode::Char('t') => ui.expanded = !ui.expanded,
                         KeyCode::Char('p') => {
-                            ui.dlg = Some(Dlg {
-                                kind: DlgKind::Palette,
-                                title: "Commands".into(),
-                                items: palette_items(),
-                                idx: 0,
-                            })
+                            ui.dlg = Some(Dlg::new(DlgKind::Palette, "Commands".into(), palette_items()))
                         }
                         KeyCode::Char('u') => {
                             ui.input.clear();
@@ -685,6 +733,35 @@ const COMMANDS: &[&str] = &[
     "/undo", "/retry", "/init", "/clear", "/exit",
 ];
 
+/// Copy text with whichever clipboard tool exists (pbcopy / wl-copy / xclip / clip).
+fn copy_to_clipboard(text: &str) -> Option<String> {
+    let candidates: Vec<(&str, Vec<&str>)> = if cfg!(target_os = "macos") {
+        vec![("pbcopy", vec![])]
+    } else if cfg!(target_os = "windows") {
+        vec![("clip", vec![])]
+    } else {
+        vec![("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"]), ("xsel", vec!["-ib"])]
+    };
+    for (cmd, args) in candidates {
+        use std::io::Write;
+        if let Ok(mut child) = std::process::Command::new(cmd)
+            .args(&args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().map(|s| s.success()).unwrap_or(false) {
+                return Some(cmd.to_string());
+            }
+        }
+    }
+    None
+}
+
 fn palette_items() -> Vec<(String, String)> {
     vec![
         ("/help".into(), "Show the command list".into()),
@@ -717,30 +794,70 @@ fn handle_dialog_key(
     agent: &mut Agent,
     ui: &mut Ui,
     code: KeyCode,
-    _mods: KeyModifiers,
+    mods: KeyModifiers,
     session_id: &mut String,
 ) -> bool {
-    let (kind, idx, len) = match &ui.dlg {
-        Some(d) => (d.kind, d.idx, d.items.len()),
+    let (kind, idx) = match &ui.dlg {
+        Some(d) => (d.kind, d.idx),
         None => return false,
     };
-    if kind == DlgKind::Sessions && (code == KeyCode::Delete || (_mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('d'))) {
-        if let Some(d) = &ui.dlg {
-            if let Some((id, _)) = d.items.get(idx) {
-                let id = id.clone();
-                sessions::delete(&id);
-                let list = sessions::list();
-                ui.dlg = Some(Dlg {
-                    kind: DlgKind::Sessions,
-                    title: "Sessions".into(),
-                    items: list.iter().map(|s| (s.id.clone(), format!("{} · {} turns", s.title, s.turns))).collect(),
-                    idx: 0,
-                });
-                ui.push(Kind::Info, "Deleted session.");
+
+    // Ctrl+F pins a model, Ctrl+O toggles the free-only filter
+    if kind == DlgKind::Models && mods.contains(KeyModifiers::CONTROL) {
+        match code {
+            KeyCode::Char('o') => {
+                if let Some(d) = ui.dlg.as_mut() {
+                    d.free_only = !d.free_only;
+                    d.idx = 0;
+                }
+                return false;
+            }
+            KeyCode::Char('f') => {
+                let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+                if let Some((id, _)) = picked {
+                    if let Some(pos) = agent.cfg.pinned.iter().position(|p| p == &id) {
+                        agent.cfg.pinned.remove(pos);
+                        ui.push(Kind::Info, &format!("Unpinned {id}"));
+                    } else {
+                        agent.cfg.pinned.push(id.clone());
+                        ui.push(Kind::Info, &format!("Pinned {id}"));
+                    }
+                    config::save(&agent.cfg);
+                }
+                return false;
+            }
+            _ => {}
+        }
+    }
+
+    // sessions: Del deletes, Ctrl+R renames
+    if kind == DlgKind::Sessions && mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('r') {
+        let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+        if let Some((id, _)) = picked {
+            if let Some(mut s) = sessions::load(&id) {
+                ui.prompt = Some(("New title: ".into(), s.title.clone(), Box::new(move |name| {
+                    if !name.trim().is_empty() {
+                        s.title = name.trim().to_string();
+                        sessions::save(&s);
+                    }
+                })));
+                ui.dlg = None;
             }
         }
         return false;
     }
+    if kind == DlgKind::Sessions && (code == KeyCode::Delete || (mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('d'))) {
+        let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+        if let Some((id, _)) = picked {
+            sessions::delete(&id);
+            let list = sessions::list();
+            ui.dlg = Some(Dlg::new(DlgKind::Sessions, "Sessions",
+                list.iter().map(|s| (s.id.clone(), format!("{} · {} turns", s.title, s.turns))).collect()));
+            ui.push(Kind::Info, "Deleted session.");
+        }
+        return false;
+    }
+
     match code {
         KeyCode::Esc => ui.dlg = None,
         KeyCode::Up => {
@@ -750,11 +867,24 @@ fn handle_dialog_key(
         }
         KeyCode::Down => {
             if let Some(d) = ui.dlg.as_mut() {
-                d.idx = (d.idx + 1).min(len.saturating_sub(1));
+                let n = d.visible().len();
+                d.idx = (d.idx + 1).min(n.saturating_sub(1));
+            }
+        }
+        KeyCode::Backspace => {
+            if let Some(d) = ui.dlg.as_mut() {
+                d.query.pop();
+                d.idx = 0;
+            }
+        }
+        KeyCode::Char(c) if !mods.contains(KeyModifiers::CONTROL) => {
+            if let Some(d) = ui.dlg.as_mut() {
+                d.query.push(c);
+                d.idx = 0;
             }
         }
         KeyCode::Enter => {
-            let chosen = ui.dlg.as_ref().and_then(|d| d.items.get(idx).cloned());
+            let chosen = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
             ui.dlg = None;
             if let Some((label, _)) = chosen {
                 match kind {
@@ -779,6 +909,13 @@ fn handle_dialog_key(
                                 ui.push(Kind::Info, &format!("Theme: {}", t.name));
                             }
                         }
+                    }
+                    DlgKind::Models => {
+                        let chosen = label.trim_start_matches("★ ").to_string();
+                        agent.cfg.model = chosen.clone();
+                        config::save(&agent.cfg);
+                        ui.model = chosen.clone();
+                        ui.push(Kind::Info, &format!("Model: {chosen}"));
                     }
                     DlgKind::Sessions => {
                         if let Some(s) = sessions::load(&label) {
@@ -864,9 +1001,17 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         }
         "models" => match api::list_models(&agent.cfg) {
             Ok(list) => {
-                for (i, (id, p)) in list.iter().enumerate() {
-                    ui.push(Kind::Info, &format!("{:>3}. {id}  {p}", i + 1));
+                let mut items: Vec<(String, String)> = Vec::new();
+                for pinned in agent.cfg.pinned.iter() {
+                    let hint = list.iter().find(|(id, _)| id == pinned).map(|(_, p)| p.clone()).unwrap_or_default();
+                    items.push((format!("★ {pinned}"), hint));
                 }
+                for (id, p) in list {
+                    if !agent.cfg.pinned.contains(&id) {
+                        items.push((id, p));
+                    }
+                }
+                ui.dlg = Some(Dlg::new(DlgKind::Models, "Select a model", items));
             }
             Err(e) => ui.push(Kind::Error, &format!("error: {e}")),
         },
@@ -886,7 +1031,7 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 let hint = if p.base_url == agent.cfg.base_url { "current".to_string() } else { p.base_url.to_string() };
                 items.push((p.name.to_string(), hint));
             }
-            ui.dlg = Some(Dlg { kind: DlgKind::Connect, title: "Connect a provider".into(), items, idx: 0 });
+            ui.dlg = Some(Dlg::new(DlgKind::Connect, "Connect a provider", items));
         }
         "key" => {
             if arg.is_empty() {
@@ -902,7 +1047,7 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 .iter()
                 .map(|t| (t.name.to_string(), if t.name == agent.cfg.theme { "current".into() } else { String::new() }))
                 .collect();
-            ui.dlg = Some(Dlg { kind: DlgKind::Themes, title: "Themes".into(), items, idx: 0 });
+            ui.dlg = Some(Dlg::new(DlgKind::Themes, "Themes", items));
         }
         "sessions" => {
             let list = sessions::list();
@@ -913,7 +1058,7 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             if items.is_empty() {
                 ui.push(Kind::Info, "No saved sessions yet.");
             } else {
-                ui.dlg = Some(Dlg { kind: DlgKind::Sessions, title: "Sessions".into(), items, idx: 0 });
+                ui.dlg = Some(Dlg::new(DlgKind::Sessions, "Sessions", items));
             }
         }
         "allow" => {
@@ -1083,6 +1228,27 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             match std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default()) {
                 Ok(_) => ui.push(Kind::Info, &format!("Shared session → {}", path.display())),
                 Err(e) => ui.push(Kind::Error, &format!("share failed: {e}")),
+            }
+        }
+        "mcp" => {
+            let path = crate::mcp::config_path();
+            if !path.exists() {
+                ui.push(Kind::Info, &format!("No MCP servers configured ({}).", path.display()));
+                ui.push(Kind::Info, "Add them to ~/.pine/mcp.json: { \"mcpServers\": { \"files\": { \"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp\"] } } }");
+            } else {
+                let mgr = crate::mcp::McpManager::load();
+                for e in &mgr.errors {
+                    ui.push(Kind::Error, &format!("{} — {}", e.0, e.1));
+                }
+                if mgr.servers.is_empty() && mgr.errors.is_empty() {
+                    ui.push(Kind::Info, "No MCP servers configured.");
+                }
+                for srv in &mgr.servers {
+                    ui.push(Kind::Info, &format!("{} — {} tool(s)", srv.name, srv.tools.len()));
+                    for (t, desc, _) in &srv.tools {
+                        ui.push(Kind::Info, &format!("    · {} — {}", t, desc));
+                    }
+                }
             }
         }
         "doctor" => {

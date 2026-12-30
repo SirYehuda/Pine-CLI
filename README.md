@@ -45,7 +45,7 @@ attached to every [release](https://github.com/SirYehuda/pine/releases).
 ## The UI
 
 ```
- pine 0.6.1                          deepseek-v4.1-flash:free · code · ready
+ pine 0.6.2                          deepseek-v4.1-flash:free · code · ready
 
  you    refactor the config loader
 
