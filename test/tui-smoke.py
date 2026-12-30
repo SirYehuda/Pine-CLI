@@ -153,13 +153,21 @@ def main():
         t.send("\x18m", 1.5)
         check("ctrl+x m opens the model picker", "Select a model" in t.screen())
         t.send("free")
-        scr = t.screen()
-        marked = [l for l in scr.splitlines() if "▸" in l]
-        # CI has no API key, so the dialog just shows the endpoint error instead of models
-        offline = any(k in scr.lower() for k in (
-            "failed", "error", "could not", "authentication", "unauthorized", "invalid", "missing"))
-        check("typing filters models", offline or (bool(marked) and all("free" in l.lower() for l in marked)),
-              "; ".join(marked[:2]))
+        # the model list is fetched async; CI has no key so the dialog shows an error instead
+        err_words = ("failed", "error", "could not", "authentication", "unauthorized",
+                     "invalid", "missing", "no valid", "authorization", "api key")
+        ok = False
+        for _ in range(12):
+            scr = t.screen()
+            marked = [l for l in scr.splitlines() if "▸" in l]
+            if marked and all("free" in l.lower() for l in marked):
+                ok = True
+                break
+            if any(w in scr.lower() for w in err_words):
+                ok = True
+                break
+            t.drain(0.35)
+        check("typing filters models", ok)
         t.send("\x1b")
         t.send("\x18s")
         check("ctrl+x s opens settings", "Settings" in t.screen() and "API key" in t.screen())
