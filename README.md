@@ -62,6 +62,8 @@ attached to every [release](https://github.com/SirYehuda/pine/releases).
 ```
 
 - Transcript pane scrolls, wraps, streams answers token by token
+- `@file` mentions with path completion; `/`-command completion (`Tab` accepts, ↑↓ moves)
+- Token usage in the status bar (`822↑ 53↓`)
 - `Ctrl+T` expands tool calls (full arguments + result lines)
 - `Ctrl+P` command palette; `Ctrl+X` chords for models / sessions / settings / themes
 - `@file` mentions and `/`-command completion with ↑↓ navigation
