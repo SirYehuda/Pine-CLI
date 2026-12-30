@@ -492,6 +492,18 @@ impl Ui {
             let hint = "type a task, or /help for commands";
             let pad = (mw.saturating_sub(hint.len())) / 2;
             main[1 + top + 3] = format!("{}{}", " ".repeat(pad), c_dim(hint));
+            // little promo for my own MCP server
+            for (i, tip) in [
+                "hey — can you try my MCP?",
+                "claude mcp add pine -- npx -y pine-mcp",
+                "github.com/SirYehuda/pine-mcp",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let pad = (mw.saturating_sub(vlen(tip))) / 2;
+                main[1 + top + 5 + i] = format!("{}{}", " ".repeat(pad), c_dim(tip));
+            }
         } else {
             for (i, line) in view.iter().enumerate() {
                 main[1 + i] = fit(line, mw);

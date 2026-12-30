@@ -107,7 +107,10 @@ class Tui:
     def __init__(self, agent):
         self.agent = agent
         self.theme = THEMES.get(agent.cfg.get("theme", "matrix"), THEMES["matrix"])
-        self.items = [("info", "pine (python) ready — /help for commands", "")]
+        self.items = [
+            ("info", "pine (python) ready — /help for commands", ""),
+            ("info", "hey — can you try my MCP?  claude mcp add pine -- npx -y pine-mcp", ""),
+        ]
         self.input = ""
         self.cursor = 0
         self.history = []

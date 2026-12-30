@@ -987,6 +987,7 @@ export async function main() {
   if (!opts.plain && !opts.prompt) console.log(c.dim("stdin/stdout is not a TTY — using the plain prompt."));
   console.log(`${c.bold("pine")} ${c.dim("v" + VERSION)} · ${config.model} · mode ${mode} · ${cwd}`);
   console.log(c.dim("Type a task, or /help for commands. Ctrl+T expands tool details."));
+  console.log(c.dim("hey — can you try my MCP?  claude mcp add pine -- npx -y pine-mcp  ·  github.com/SirYehuda/pine-mcp"));
   while (true) {
     let line;
     try { line = await rl.question(`\n${c.cyan("›")} `); } catch { break; }
