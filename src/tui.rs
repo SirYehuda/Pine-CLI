@@ -906,6 +906,8 @@ const COMMANDS: &[&str] = &[
     "/login", "/logout", "/mcp", "/memory", "/output-style", "/permissions", "/pr-comments",
     "/release-notes", "/reset", "/resume", "/review", "/rewind", "/status", "/statusline",
     "/terminal-setup", "/todos", "/usage", "/vim",
+    // opencode-style commands
+    "/new", "/details", "/editor", "/abort", "/redo", "/themes",
 ];
 
 /// Copy text with whichever clipboard tool exists (pbcopy / wl-copy / xclip / clip).
@@ -1323,6 +1325,8 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "reset" => "clear",
         "add-dir" => "cwd",
         "agents" => "mode",
+        "themes" => "theme",
+        "new" => "clear",
         other => other,
     };
     match cmd {
@@ -1659,6 +1663,19 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 format!("  mcp.json    {}", crate::mcp::config_path().display()),
             ];
             open_text(ui, "Doctor", lines);
+        }
+        "details" => {
+            ui.expanded = !ui.expanded;
+            ui.push(Kind::Info, &format!("tool details: {}", if ui.expanded { "expanded" } else { "collapsed" }));
+        }
+        "editor" => {
+            ui.push(Kind::Info, "pine edits files with its own tools — no external $EDITOR integration.");
+        }
+        "abort" => {
+            ui.push(Kind::Info, "No request is running.");
+        }
+        "redo" => {
+            ui.push(Kind::Info, "Redo isn't tracked — pine backs up each edit, /undo restores the last ones.");
         }
         "bug" => {
             ui.push(Kind::Info, "Report a bug: https://github.com/SirYehuda/pine/issues");
