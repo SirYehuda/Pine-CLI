@@ -1,6 +1,14 @@
 use crate::config::Config;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Set to true by the UI to abort the request that is currently streaming.
+pub static ABORT: AtomicBool = AtomicBool::new(false);
+
+pub fn request_abort() { ABORT.store(true, Ordering::Relaxed); }
+pub fn clear_abort() { ABORT.store(false, Ordering::Relaxed); }
+pub fn aborted() -> bool { ABORT.load(Ordering::Relaxed) }
 
 #[derive(Clone, Debug)]
 pub struct ToolCall {
@@ -67,20 +75,39 @@ pub fn chat_stream(
         "tool_choice": "auto"
     });
 
-    let resp = match auth(ureq::post(&endpoint(cfg, "chat/completions")), cfg)
-        .set("Content-Type", "application/json")
-        .send_json(body)
-    {
-        Ok(r) => r,
-        Err(ureq::Error::Status(code, r)) => {
-            let body = r.into_string().unwrap_or_default();
-            let msg = serde_json::from_str::<Value>(&body)
-                .ok()
-                .and_then(|v| v["error"]["message"].as_str().map(|s| s.to_string()))
-                .unwrap_or_else(|| body.chars().take(400).collect());
-            return Err(format!("API error HTTP {code}: {msg}"));
+    // retry 429 / 5xx a couple of times with a short backoff
+    let mut resp = None;
+    for attempt in 1..=3 {
+        let call = auth(ureq::post(&endpoint(cfg, "chat/completions")), cfg)
+            .set("Content-Type", "application/json")
+            .send_json(body.clone());
+        match call {
+            Ok(r) => {
+                resp = Some(r);
+                break;
+            }
+            Err(ureq::Error::Status(code, r)) if (code == 429 || code >= 500) && attempt < 3 => {
+                let retry_after = r
+                    .header("retry-after")
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(attempt as u64);
+                std::thread::sleep(std::time::Duration::from_secs(retry_after.min(5)));
+                continue;
+            }
+            Err(ureq::Error::Status(code, r)) => {
+                let body = r.into_string().unwrap_or_default();
+                let msg = serde_json::from_str::<Value>(&body)
+                    .ok()
+                    .and_then(|v| v["error"]["message"].as_str().map(|s| s.to_string()))
+                    .unwrap_or_else(|| body.chars().take(400).collect());
+                return Err(format!("API error HTTP {code}: {msg}"));
+            }
+            Err(e) => return Err(format!("request failed: {e}")),
         }
-        Err(e) => return Err(format!("request failed: {e}")),
+    }
+    let resp = match resp {
+        Some(r) => r,
+        None => return Err("request failed after retries".into()),
     };
 
     let reader = BufReader::new(resp.into_reader());
@@ -93,6 +120,9 @@ pub fn chat_stream(
             Ok(l) => l,
             Err(e) => return Err(format!("stream error: {e}")),
         };
+        if ABORT.load(Ordering::Relaxed) {
+            return Err("aborted".into());
+        }
         if !line.starts_with("data:") {
             continue;
         }

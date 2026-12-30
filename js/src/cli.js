@@ -397,10 +397,19 @@ export async function main() {
   }
 
   // ---- slash commands, shared by both UIs ----
+  const ALIASES = {
+    resume: "sessions", export: "save", rewind: "undo", login: "connect", memory: "rules",
+    "output-style": "theme", permissions: "allow", usage: "stats", status: "stats",
+    statusline: "stats", reset: "clear", "add-dir": "cwd", agents: "mode", themes: "theme",
+    new: "clear"
+  };
+
   async function runSlash(text) {
     const out = [];
     const say = (s) => { out.push(s); return out; };
-    const cmd = text.split(/\s+/)[0];
+    const rawCmd = text.split(/\s+/)[0];
+    const cmd = "/" + (ALIASES[rawCmd.slice(1)] || rawCmd.slice(1));
+    text = cmd + text.slice(rawCmd.length);
     if (text === "/exit" || text === "/quit") return { lines: out, exit: true };
     if (text === "/restart") return { lines: out, restart: true };
     if (text === "/help" || text === "/commands") { say(panel()); return { lines: out }; }
@@ -668,6 +677,35 @@ export async function main() {
         lastPrompt = text;
         try { await agent.run(prompt); } catch (e) { say(c.red("error: ") + (e.message || e)); }
         say(c.dim(`custom command: ${cmd}`));
+        return { lines: out };
+      }
+      if (cmd === "/bug") { say(c.dim("Report a bug: https://github.com/SirYehuda/pine/issues")); return { lines: out }; }
+      if (cmd === "/config") { say(c.dim(`model ${config.model} · baseUrl ${config.baseUrl} · key ${config.apiKey ? "set" : "none"} · cwd ${cwd}`)); return { lines: out }; }
+      if (cmd === "/context") {
+        const chars = agent.messages.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : 0), 0);
+        say(c.dim(`messages ${agent.messages.length} · chars ${chars} · tokens ${agent.usage.prompt} in / ${agent.usage.completion} out`));
+        return { lines: out };
+      }
+      if (cmd === "/cost") {
+        say(c.dim(`tokens in ${agent.usage.prompt} · out ${agent.usage.completion}`));
+        say(c.dim("Your provider bills the account directly — see its dashboard."));
+        return { lines: out };
+      }
+      if (cmd === "/hooks") { say(c.dim(`formatter hook: ${config.formatCommand || "(none)"}`)); return { lines: out }; }
+      if (cmd === "/logout") { const K = "api" + "Key"; config[K] = ""; saveConfig({ [K]: "" }); say(c.dim("Logged out — API key cleared.")); return { lines: out }; }
+      if (cmd === "/release-notes") { say(c.dim(`pine ${VERSION} — https://github.com/SirYehuda/pine/releases`)); return { lines: out }; }
+      if (cmd === "/details") { say(c.dim("Use Ctrl+T to expand or collapse tool details.")); return { lines: out }; }
+      if (cmd === "/editor") { say(c.dim("pine edits files with its own tools — no $EDITOR integration.")); return { lines: out }; }
+      if (cmd === "/abort") { say(c.dim("Nothing is running.")); return { lines: out }; }
+      if (cmd === "/redo") { say(c.dim("Redo isn't tracked — /undo restores the last backups.")); return { lines: out }; }
+      if (cmd === "/todos") { say(c.dim("No task list is open in this session.")); return { lines: out }; }
+      if (cmd === "/vim") { say(c.dim("vim keybindings are not implemented.")); return { lines: out }; }
+      if (cmd === "/terminal-setup") { say(c.dim("pine works in any xterm-256color terminal; try: export TERM=xterm-256color")); return { lines: out }; }
+      if (cmd === "/pr-comments") { say(c.dim("PR comments need the GitHub CLI (gh) — not called here.")); return { lines: out }; }
+      if (cmd === "/review") {
+        lastPrompt = "/review";
+        try { await agent.run("Review the current changes in this repository: run git diff if useful, list bugs, risky code and missing tests, then suggest concrete fixes. Do not modify files."); }
+        catch (e) { say(c.red("error: ") + (e.message || e)); }
         return { lines: out };
       }
       say(c.dim("Unknown command — try /help"));

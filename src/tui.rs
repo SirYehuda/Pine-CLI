@@ -226,6 +226,8 @@ struct Ui {
     prompt: Option<Prompt>,
     chord: bool,
     last_frame: Option<u64>,
+    sessions_cache: Vec<String>,
+    sessions_at: std::time::Instant,
 }
 
 impl Ui {
@@ -252,7 +254,18 @@ impl Ui {
             prompt: None,
             chord: false,
             last_frame: None,
+            sessions_cache: Vec::new(),
+            sessions_at: std::time::Instant::now() - std::time::Duration::from_secs(10),
         }
+    }
+
+    /// Session titles for the sidebar, refreshed at most every 2 seconds.
+    fn session_titles(&mut self) -> Vec<String> {
+        if self.sessions_at.elapsed() > std::time::Duration::from_secs(2) {
+            self.sessions_cache = sessions::list().into_iter().map(|s| s.title).collect();
+            self.sessions_at = std::time::Instant::now();
+        }
+        self.sessions_cache.clone()
     }
 
     /// Recompute the suggestion list for the current input.
@@ -394,12 +407,13 @@ impl Ui {
         if sb > 0 {
             side[0] = format!(" {} {} ", "❋", if self.busy { "working…" } else { "pine" });
             side[1] = format!(" v{}", crate::VERSION);
-            for (i, s) in sessions::list().iter().take(h.saturating_sub(6)).enumerate() {
-                let title: String = s.title.chars().take(sb.saturating_sub(3)).collect();
+            let titles = self.session_titles();
+            for (i, title) in titles.iter().take(h.saturating_sub(6)).enumerate() {
+                let title: String = title.chars().take(sb.saturating_sub(3)).collect();
                 side[i + 3] = format!("  {title}");
             }
             side[h - 2] = "  + New session".into();
-            side[h - 1] = format!("  {} sessions", sessions::list().len());
+            side[h - 1] = format!("  {} sessions", titles.len());
         }
 
         // ---- main pane -------------------------------------------------------
@@ -661,7 +675,10 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                             if !ui.input.is_empty() {
                                 ui.input.clear();
                                 ui.cursor = 0;
-                            } else if !ui.busy {
+                            } else if ui.busy {
+                                crate::api::request_abort();
+                                ui.status = "aborting…".into();
+                            } else {
                                 break 'outer;
                             }
                         }
@@ -807,6 +824,9 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                     agent.messages = msgs;
                     ui.usage = usage;
                     match res {
+                        Err(e) if e == "aborted" => {
+                            ui.push(Kind::Info, "Request aborted.");
+                        }
                         Ok(_) => {
                             let s = Session {
                                 id: session_id.clone(),
@@ -854,6 +874,7 @@ fn expand_mentions(cwd: &std::path::Path, text: &str) -> (String, Vec<String>) {
 }
 
 fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
+    crate::api::clear_abort();
     ui.last_prompt = text.to_string();
     let (expanded, attached) = expand_mentions(&agent.cwd, text);
     let shown = if attached.is_empty() {

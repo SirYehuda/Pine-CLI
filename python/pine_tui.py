@@ -406,9 +406,17 @@ class Tui:
             self.items.append(("info", line, ""))
 
     # ---------- slash commands ----------
+    ALIASES = {
+        "resume": "sessions", "export": "save", "rewind": "undo", "login": "connect",
+        "memory": "rules", "output-style": "theme", "permissions": "allow", "usage": "stats",
+        "status": "stats", "statusline": "stats", "reset": "clear", "add-dir": "cwd",
+        "agents": "mode", "themes": "theme", "new": "clear",
+    }
+
     def slash(self, text):
         cmd, _, arg = text[1:].partition(" ")
         arg = arg.strip()
+        cmd = self.ALIASES.get(cmd, cmd)
         a = self.agent
         if cmd in ("exit", "quit"):
             self.running = False
@@ -531,6 +539,41 @@ class Tui:
                     except Exception:
                         pass
             self.info("Restored %d file(s) from the last change." % n if n else "Nothing to undo.")
+        elif cmd == "bug":
+            self.info("Report a bug: https://github.com/SirYehuda/pine/issues")
+        elif cmd == "context":
+            chars = sum(len(m.get("content") or "") for m in a.messages if isinstance(m.get("content"), str))
+            self.info("messages %d · chars %d · tokens %d in / %d out" % (len(a.messages), chars, a.usage["prompt"], a.usage["completion"]))
+        elif cmd == "cost":
+            self.info("tokens in %d · out %d" % (a.usage["prompt"], a.usage["completion"]))
+            self.info("Your provider bills the account directly.")
+        elif cmd == "hooks":
+            self.info("formatter hook: %s" % (a.cfg.get("format_command") or "(none)"))
+        elif cmd == "logout":
+            a.cfg["api_key"] = ""
+            pine_config.save(a.cfg)
+            self.info("Logged out — API key cleared.")
+        elif cmd == "release-notes":
+            self.info("pine 0.7.1 — https://github.com/SirYehuda/pine/releases")
+        elif cmd == "details":
+            self.expanded = not self.expanded
+            self.info("tool details: %s" % ("expanded" if self.expanded else "collapsed"))
+        elif cmd == "editor":
+            self.info("pine edits files with its own tools — no $EDITOR integration.")
+        elif cmd == "abort":
+            self.info("No request is running.")
+        elif cmd == "redo":
+            self.info("Redo isn't tracked — /undo restores the last backups.")
+        elif cmd == "todos":
+            self.info("No task list is open in this session.")
+        elif cmd == "vim":
+            self.info("vim keybindings are not implemented.")
+        elif cmd == "terminal-setup":
+            self.info("pine works in any xterm-256color terminal; try: export TERM=xterm-256color")
+        elif cmd == "pr-comments":
+            self.info("PR comments need the GitHub CLI (gh) — not called here.")
+        elif cmd == "review":
+            self.start_run("Review the current changes: run git diff if useful, list bugs, risky code and missing tests, then suggest concrete fixes.")
         else:
             self.info("Unknown command: /%s — try /help" % cmd)
 

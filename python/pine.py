@@ -147,6 +147,10 @@ def plain_repl(agent):
         if text.startswith("/"):
             cmd, _, arg = text[1:].partition(" ")
             arg = arg.strip()
+            cmd = {"resume": "sessions", "export": "save", "rewind": "undo", "login": "connect",
+                   "memory": "rules", "output-style": "theme", "permissions": "allow", "usage": "stats",
+                   "status": "stats", "statusline": "stats", "reset": "clear", "add-dir": "cwd",
+                   "agents": "mode", "themes": "theme", "new": "clear"}.get(cmd, cmd)
             if cmd in ("exit", "quit"):
                 return 0
             if cmd == "help":
@@ -195,6 +199,21 @@ def plain_repl(agent):
             elif cmd == "sessions":
                 for s in pine_sessions.list_all():
                     print("%s  %s  (%s turns)" % (s.get("id"), s.get("title"), s.get("turns", 0)))
+            elif cmd == "bug":
+                print("Report a bug: https://github.com/SirYehuda/pine/issues")
+            elif cmd == "context":
+                chars = sum(len(m.get("content") or "") for m in agent.messages if isinstance(m.get("content"), str))
+                print("messages %d · chars %d · tokens %d in / %d out" % (len(agent.messages), chars, agent.usage["prompt"], agent.usage["completion"]))
+            elif cmd == "cost":
+                print("tokens in %d · out %d" % (agent.usage["prompt"], agent.usage["completion"]))
+            elif cmd == "release-notes":
+                print("pine %s — https://github.com/SirYehuda/pine/releases" % VERSION)
+            elif cmd == "logout":
+                agent.cfg["api_key"] = ""
+                pine_config.save(agent.cfg)
+                print("Logged out — API key cleared.")
+            elif cmd == "todos":
+                print("No task list is open in this session.")
             else:
                 print("Unknown command — try /help")
             continue
