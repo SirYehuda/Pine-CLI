@@ -125,7 +125,8 @@ def main():
         t.send("\x1b", 0.5)  # close the doctor page
 
         t.send("\x10", 0.6)
-        check("ctrl+p opens the palette", "Commands" in t.screen() or "/help" in t.screen())
+        scr = t.screen()
+        check("ctrl+p opens the palette", "Search commands" in scr or "Switch session" in scr)
         t.send("\x1b", 0.5)
 
         t.send("!echo smoke-ok\r", 0.6)  # not a slash command: goes to the model
