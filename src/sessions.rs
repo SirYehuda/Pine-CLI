@@ -110,3 +110,29 @@ mod tests {
         assert!(t.ends_with('…'));
     }
 }
+
+#[cfg(test)]
+mod roundtrip {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn save_load_delete() {
+        let id = format!("test-{}", std::process::id());
+        let s = Session {
+            id: id.clone(),
+            title: "unit test".into(),
+            updated_at: 1,
+            model: "m".into(),
+            turns: 1,
+            messages: vec![json!({"role":"user","content":"hi"})],
+        };
+        save(&s);
+        let back = load(&id).expect("session saved");
+        assert_eq!(back.title, "unit test");
+        assert_eq!(back.messages.len(), 1);
+        assert!(list().iter().any(|x| x.id == id));
+        assert!(delete(&id));
+        assert!(load(&id).is_none());
+    }
+}

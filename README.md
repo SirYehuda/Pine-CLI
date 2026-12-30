@@ -104,6 +104,8 @@ attached to every [release](https://github.com/SirYehuda/pine/releases).
 | `/update`, `/restart` | Check for a newer pine · reload in place |
 | `/mcp [reload]` | MCP servers and their tools |
 | `/clear`, `/exit` | Clear chat · quit |
+| `/new`, `/details`, `/editor`, `/abort`, `/redo`, `/themes` | opencode-style extras |
+| `/agents`, `/bug`, `/config`, `/context`, `/cost`, `/export`, `/hooks`, `/login`, `/logout`, `/memory`, `/output-style`, `/permissions`, `/pr-comments`, `/release-notes`, `/reset`, `/resume`, `/review`, `/rewind`, `/status`, `/statusline`, `/terminal-setup`, `/todos`, `/usage`, `/vim` | Claude Code–style commands (mostly aliases — `/review` runs a real review pass) |
 
 ## Keys
 
@@ -111,7 +113,7 @@ attached to every [release](https://github.com/SirYehuda/pine/releases).
 | --- | --- |
 | `Ctrl+P` | Command palette |
 | `Ctrl+T` | Expand / collapse tool details |
-| `Ctrl+C` | Clear the line, cancel a request, or quit |
+| `Ctrl+C` | Clear the line, **abort the running request**, or quit |
 | `Ctrl+U` / `Ctrl+W` | Clear the line / delete a word |
 | `↑` `↓` | Scroll the transcript, or history once you type |
 | `PgUp` `PgDn` | Scroll 10 lines (mouse wheel works too) |

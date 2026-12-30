@@ -243,6 +243,7 @@ struct Ui {
     last_frame: Option<u64>,
     sessions_cache: Vec<String>,
     sessions_at: std::time::Instant,
+    current_session: String,
 }
 
 impl Ui {
@@ -271,6 +272,7 @@ impl Ui {
             last_frame: None,
             sessions_cache: Vec::new(),
             sessions_at: std::time::Instant::now() - std::time::Duration::from_secs(10),
+            current_session: String::new(),
         }
     }
 
@@ -436,8 +438,9 @@ impl Ui {
             side[1] = format!(" v{}", crate::VERSION);
             let titles = self.session_titles();
             for (i, title) in titles.iter().take(h.saturating_sub(6)).enumerate() {
-                let title: String = title.chars().take(sb.saturating_sub(3)).collect();
-                side[i + 3] = format!("  {title}");
+                let shown: String = title.chars().take(sb.saturating_sub(3)).collect();
+                let mark = if !self.current_session.is_empty() && title == &self.current_session { "▸" } else { " " };
+                side[i + 3] = format!(" {mark}{shown}");
             }
             side[h - 2] = "  + New session".into();
             side[h - 1] = format!("  {} sessions", titles.len());
@@ -959,6 +962,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                                     .count(),
                                 messages: agent.messages.clone(),
                             };
+                            ui.current_session = s.title.clone();
                             sessions::save(&s);
                         }
                         Err(e) => ui.push(Kind::Error, &e),
@@ -1580,6 +1584,7 @@ fn handle_dialog_key(
                                     ui.push(Kind::Assistant, text);
                                 }
                             }
+                            ui.current_session = s.title.clone();
                             ui.push(Kind::Info, &format!("Loaded session: {}", s.title));
                         }
                     }
