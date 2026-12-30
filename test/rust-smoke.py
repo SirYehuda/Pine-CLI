@@ -103,27 +103,30 @@ def main():
 
         t.send("/stats\r")
         check("/stats prints model and cwd", "model" in t.screen() and "cwd" in t.screen())
+        t.send("\x1b", 0.5)  # close the stats page
         t.send("/connect\r", 1.0)
-        check("/connect opens the provider list", "Connect a provider" in t.screen() and "TokenHarbor" in t.screen())
+        scr = t.screen()
+        check("/connect opens the provider list", "Connect a provider" in scr and "TokenHarbor" in scr)
         t.send("kilo", 0.6)
         check("provider search filters", "Kilo Gateway" in t.screen())
-        t.send("\x1b", 0.4)
+        t.send("\x1b", 0.5)
 
         t.send("/theme\r", 1.0)
         check("/theme opens the theme list", "Themes" in t.screen() and "matrix" in t.screen())
-        t.send("\x1b", 0.4)
+        t.send("\x1b", 0.5)
 
         t.send("/sessions\r", 1.0)
         scr = t.screen()
         check("/sessions lists saved chats", "Sessions" in scr or "No saved sessions" in scr)
-        t.send("\x1b", 0.4)
+        t.send("\x1b", 0.5)
 
         t.send("/doctor\r", 0.8)
         check("/doctor prints a report", "baseUrl" in t.screen() and "sessions" in t.screen())
+        t.send("\x1b", 0.5)  # close the doctor page
 
         t.send("\x10", 0.6)
         check("ctrl+p opens the palette", "Commands" in t.screen() or "/help" in t.screen())
-        t.send("\x1b", 0.4)
+        t.send("\x1b", 0.5)
 
         t.send("!echo smoke-ok\r", 0.6)  # not a slash command: goes to the model
         check("input box is still usable", "›" in t.screen())
