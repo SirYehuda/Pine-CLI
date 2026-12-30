@@ -47,6 +47,7 @@ struct Args {
     yes: bool,
     plain: bool,
     print: bool,
+    doctor: bool,
     mode: String,
     model: Option<String>,
     base_url: Option<String>,
@@ -60,6 +61,7 @@ fn parse_args() -> Option<Args> {
         yes: false,
         plain: false,
         print: false,
+        doctor: false,
         mode: "code".into(),
         model: None,
         base_url: None,
@@ -85,6 +87,7 @@ fn parse_args() -> Option<Args> {
             "-y" | "--yes" => a.yes = true,
             "--plain" => a.plain = true,
             "-p" | "--print" => a.print = true,
+            "--doctor" => a.doctor = true,
             "-m" | "--mode" => {
                 i += 1;
                 if let Some(v) = argv.get(i) {
@@ -119,6 +122,28 @@ fn parse_args() -> Option<Args> {
     Some(a)
 }
 
+fn doctor(cfg: &Config, cwd: &PathBuf) {
+    let rows: Vec<(&str, String)> = vec![
+        ("pine", VERSION.to_string()),
+        ("platform", format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH)),
+        ("TERM", std::env::var("TERM").unwrap_or_else(|_| "(unset)".into())),
+        ("model", cfg.model.clone()),
+        ("baseUrl", cfg.base_url.clone()),
+        ("apiKey", if cfg.api_key.is_empty() { "none".into() } else { "set".into() }),
+        ("theme", cfg.theme.clone()),
+        ("edits", cfg.permissions.edit.clone()),
+        ("shell", cfg.permissions.bash.clone()),
+        ("fallbacks", if cfg.fallbacks.is_empty() { "(none)".into() } else { cfg.fallbacks.join(", ") }),
+        ("format", if cfg.format_command.is_empty() { "(none)".into() } else { cfg.format_command.clone() }),
+        ("sessions", sessions::list().len().to_string()),
+        ("cwd", cwd.display().to_string()),
+        ("mcp.json", mcp::config_path().display().to_string()),
+    ];
+    for (k, v) in rows {
+        println!("{:<12} {}", k, v);
+    }
+}
+
 fn main() {
     let args = match parse_args() {
         Some(a) => a,
@@ -146,6 +171,11 @@ fn main() {
     } else {
         "code".into()
     };
+
+    if args.doctor {
+        doctor(&cfg, &cwd);
+        return;
+    }
 
     let _ = std::fs::remove_dir_all(tools::backup_dir());
     let _ = std::fs::create_dir_all(tools::backup_dir());

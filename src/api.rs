@@ -12,6 +12,7 @@ pub struct ToolCall {
 pub struct ChatResult {
     pub content: String,
     pub tool_calls: Vec<ToolCall>,
+    pub usage: Option<(u64, u64)>,
 }
 
 fn auth(mut req: ureq::Request, cfg: &Config) -> ureq::Request {
@@ -61,6 +62,7 @@ pub fn chat_stream(
         "model": cfg.model,
         "messages": messages,
         "stream": true,
+        "stream_options": { "include_usage": true },
         "tools": tools,
         "tool_choice": "auto"
     });
@@ -84,6 +86,7 @@ pub fn chat_stream(
     let reader = BufReader::new(resp.into_reader());
     let mut content = String::new();
     let mut tool_calls: Vec<ToolCall> = Vec::new();
+    let mut usage: Option<(u64, u64)> = None;
 
     for line in reader.lines() {
         let line = match line {
@@ -101,6 +104,12 @@ pub fn chat_stream(
             Ok(v) => v,
             Err(_) => continue,
         };
+        if v.get("usage").map(|u| !u.is_null()).unwrap_or(false) {
+            let u = &v["usage"];
+            let p = u["prompt_tokens"].as_u64().or_else(|| u["input_tokens"].as_u64()).unwrap_or(0);
+            let c = u["completion_tokens"].as_u64().or_else(|| u["output_tokens"].as_u64()).unwrap_or(0);
+            usage = Some((p, c));
+        }
         let delta = &v["choices"][0]["delta"];
         if let Some(t) = delta["content"].as_str() {
             content.push_str(t);
@@ -132,5 +141,5 @@ pub fn chat_stream(
         }
     }
 
-    Ok(ChatResult { content, tool_calls })
+    Ok(ChatResult { content, tool_calls, usage })
 }

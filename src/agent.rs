@@ -46,6 +46,7 @@ pub struct Agent {
     pub auto_approve: bool,
     pub messages: Vec<Value>,
     pub mcp: Option<McpManager>,
+    pub usage: (u64, u64),
 }
 
 impl Agent {
@@ -58,6 +59,7 @@ impl Agent {
             auto_approve,
             messages,
             mcp: None,
+            usage: (0, 0),
         }
     }
 
@@ -98,7 +100,38 @@ impl Agent {
         }
 
         for _ in 0..25 {
-            let res = chat_stream(&self.cfg, &Value::Array(self.messages.clone()), &defs, on_delta)?;
+            // primary model first, then any configured fallbacks
+            let mut chain: Vec<String> = vec![self.cfg.model.clone()];
+            for m in &self.cfg.fallbacks {
+                if !chain.contains(m) {
+                    chain.push(m.clone());
+                }
+            }
+            let mut result = None;
+            let mut last_err = None;
+            for model in &chain {
+                let prev = self.cfg.model.clone();
+                let mut cfg = self.cfg.clone();
+                cfg.model = model.clone();
+                match chat_stream(&cfg, &Value::Array(self.messages.clone()), &defs, on_delta) {
+                    Ok(r) => {
+                        if model != &prev {
+                            self.cfg.model = prev;
+                        }
+                        result = Some(r);
+                        break;
+                    }
+                    Err(e) => last_err = Some(e),
+                }
+            }
+            let res = match result {
+                Some(r) => r,
+                None => return Err(last_err.unwrap_or_else(|| "no model available".into())),
+            };
+            if let Some((p, c)) = res.usage {
+                self.usage.0 += p;
+                self.usage.1 += c;
+            }
 
             let tool_json: Vec<Value> = res
                 .tool_calls
@@ -145,6 +178,7 @@ impl Agent {
                         self.auto_approve,
                         &self.cfg.permissions,
                         ask,
+                        &self.cfg.format_command,
                     )
                 });
                 on_tool_result(&out);

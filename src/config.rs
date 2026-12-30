@@ -15,6 +15,10 @@ pub struct Config {
     pub pinned: Vec<String>,
     #[serde(default)]
     pub permissions: Permissions,
+    #[serde(rename = "fallbackModels", default)]
+    pub fallbacks: Vec<String>,
+    #[serde(rename = "formatCommand", default)]
+    pub format_command: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

@@ -21,7 +21,7 @@ enum Ev {
     Delta(String),
     Tool(String, String),
     ToolResult(String),
-    Done(Result<String, String>, Vec<Value>),
+    Done(Result<String, String>, Vec<Value>, (u64, u64)),
     Ask(String, Sender<bool>),
 }
 
@@ -147,6 +147,9 @@ struct Ui {
     theme: Theme,
     model: String,
     last_prompt: String,
+    usage: (u64, u64),
+    completion: Option<Vec<String>>,
+    completion_idx: usize,
 }
 
 impl Ui {
@@ -170,7 +173,62 @@ impl Ui {
             theme: theme::get(theme_name),
             model: model.to_string(),
             last_prompt: String::new(),
+            usage: (0, 0),
+            completion: None,
+            completion_idx: 0,
         }
+    }
+
+    /// Recompute the suggestion list for the current input.
+    fn recompute_completion(&mut self, cwd: &std::path::Path) {
+        self.completion = None;
+        self.completion_idx = 0;
+        let before = &self.input[..self.cursor.min(self.input.len())];
+        if let Some(at) = before.rfind('@') {
+            let frag = &before[at + 1..];
+            if !frag.contains(' ') {
+                let files = crate::tools::list_files(cwd, 800);
+                let mut hits: Vec<String> = files.into_iter().filter(|f| f.starts_with(frag) && f != frag).collect();
+                hits.truncate(30);
+                if !hits.is_empty() {
+                    self.completion = Some(hits);
+                }
+                return;
+            }
+        }
+        if self.input.starts_with('/') && !self.input.contains(' ') {
+            let hits: Vec<String> = COMMANDS
+                .iter()
+                .filter(|c| c.starts_with(self.input.as_str()) && **c != self.input.as_str())
+                .map(|c| c.to_string())
+                .collect();
+            if !hits.is_empty() {
+                self.completion = Some(hits);
+            }
+        }
+    }
+
+    fn refresh_completion(&mut self, cwd: &std::path::Path) {
+        if self.input.contains('@') || self.input.starts_with('/') {
+            self.recompute_completion(cwd);
+        } else {
+            self.completion = None;
+        }
+    }
+
+    fn accept_completion(&mut self) {
+        let Some(items) = self.completion.take() else { return };
+        let Some(pick) = items.get(self.completion_idx).cloned() else { return };
+        let before = &self.input[..self.cursor.min(self.input.len())];
+        if let Some(at) = before.rfind('@') {
+            let keep = &before[..at];
+            let after = &self.input[self.cursor.min(self.input.len())..];
+            self.input = format!("{keep}@{pick} {after}");
+        } else {
+            self.input = format!("{pick} ");
+        }
+        self.cursor = self.input.chars().count();
+        self.completion_idx = 0;
     }
 
     fn push(&mut self, kind: Kind, text: &str) {
@@ -244,7 +302,12 @@ impl Ui {
 
         let title_left = format!(" pine {} ", crate::VERSION);
         let state = if self.busy { "working…" } else { "ready" };
-        let right = format!("{} · {} ", self.model, state);
+        let usage = if self.usage.0 + self.usage.1 > 0 {
+            format!(" · {}↑ {}↓", self.usage.0, self.usage.1)
+        } else {
+            String::new()
+        };
+        let right = format!("{}{} · {} ", self.model, usage, state);
         let gap = w.saturating_sub(vlen(&title_left) + vlen(&right)).max(1);
         let header = format!("\x1b[7m{}", fit(&format!("{title_left}{}{right}", " ".repeat(gap)), w));
         out.push_str(&format!("\x1b[1;1H{header}\x1b[0m"));
@@ -285,6 +348,25 @@ impl Ui {
             self.theme.accent_code(),
             filled
         ));
+
+        if let Some(items) = &self.completion {
+            let max = items.len().min(6);
+            let start = self.completion_idx.saturating_sub(2).min(items.len().saturating_sub(max));
+            for i in 0..max {
+                let idx = start + i;
+                if idx >= items.len() {
+                    break;
+                }
+                let text = format!("  {} {}", if idx == self.completion_idx { "▸" } else { " " }, items[idx]);
+                let y = y_in.saturating_sub(max - i);
+                let line = if idx == self.completion_idx {
+                    format!("\x1b[7m{}\x1b[0m", fit(&text, w))
+                } else {
+                    format!("\x1b[2m{}\x1b[0m", fit(&text, w))
+                };
+                out.push_str(&format!("\x1b[{y};1H{line}"));
+            }
+        }
 
         // footer
         let y_foot = transcript_h + 3;
@@ -421,6 +503,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                                 chars.remove(ui.cursor);
                                 ui.input = chars.into_iter().collect();
                             }
+                            ui.refresh_completion(&agent.cwd);
                         }
                         KeyCode::Left => ui.cursor = ui.cursor.saturating_sub(1),
                         KeyCode::Right => {
@@ -433,9 +516,15 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                             chars.insert(ui.cursor.min(chars.len()), c);
                             ui.input = chars.into_iter().collect();
                             ui.cursor += 1;
+                            ui.refresh_completion(&agent.cwd);
+                        }
+                        KeyCode::Tab => {
+                            ui.accept_completion();
                         }
                         KeyCode::Up => {
-                            if !ui.history.is_empty() && ui.input.is_empty() {
+                            if ui.completion.is_some() {
+                                ui.completion_idx = ui.completion_idx.saturating_sub(1);
+                            } else if !ui.history.is_empty() && ui.input.is_empty() {
                                 let idx = match ui.hist_idx {
                                     None => ui.history.len() - 1,
                                     Some(i) => i.saturating_sub(1),
@@ -448,7 +537,9 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                             }
                         }
                         KeyCode::Down => {
-                            if let Some(i) = ui.hist_idx {
+                            if let Some(items) = &ui.completion {
+                                ui.completion_idx = (ui.completion_idx + 1).min(items.len().saturating_sub(1));
+                            } else if let Some(i) = ui.hist_idx {
                                 if i + 1 < ui.history.len() {
                                     ui.hist_idx = Some(i + 1);
                                     ui.input = ui.history[i + 1].clone();
@@ -493,9 +584,10 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                 Ev::Ask(question, respond) => {
                     ui.pending_ask = Some((question, respond));
                 }
-                Ev::Done(res, msgs) => {
+                Ev::Done(res, msgs, usage) => {
                     ui.busy = false;
                     agent.messages = msgs;
+                    ui.usage = usage;
                     match res {
                         Ok(_) => {
                             let s = Session {
@@ -520,13 +612,42 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Expand @path mentions by appending the referenced files to the prompt.
+fn expand_mentions(cwd: &std::path::Path, text: &str) -> (String, Vec<String>) {
+    let mut attached = Vec::new();
+    let mut parts = String::new();
+    for word in text.split_whitespace() {
+        if let Some(rest) = word.strip_prefix('@') {
+            let path = cwd.join(rest);
+            if path.is_file() {
+                if let Ok(body) = std::fs::read_to_string(&path) {
+                    let body: String = body.chars().take(40000).collect();
+                    parts.push_str(&format!("--- {rest} ---\n{body}\n\n"));
+                    attached.push(rest.to_string());
+                }
+            }
+        }
+    }
+    if parts.is_empty() {
+        (text.to_string(), attached)
+    } else {
+        (format!("{text}\n\nAttached files:\n{parts}"), attached)
+    }
+}
+
 fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
     ui.last_prompt = text.to_string();
-    ui.push(Kind::User, text);
+    let (expanded, attached) = expand_mentions(&agent.cwd, text);
+    let shown = if attached.is_empty() {
+        text.to_string()
+    } else {
+        format!("{text}  (+{} file{})", attached.len(), if attached.len() > 1 { "s" } else { "" })
+    };
+    ui.push(Kind::User, &shown);
     ui.busy = true;
     ui.status.clear();
     let tx2 = tx.clone();
-    let prompt = text.to_string();
+    let prompt = expanded;
     let cfg = agent.cfg.clone();
     let cwd = agent.cwd.clone();
     let mode = agent.mode.clone();
@@ -554,9 +675,15 @@ fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
             let _ = tx5.send(Ev::ToolResult(r.to_string()));
         };
         let res = a.run(&prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask);
-        let _ = tx2.send(Ev::Done(res, a.messages.clone()));
+        let _ = tx2.send(Ev::Done(res, a.messages.clone(), a.usage));
     });
 }
+
+const COMMANDS: &[&str] = &[
+    "/help", "/model", "/models", "/connect", "/key", "/mode", "/cwd", "/theme", "/sessions",
+    "/allow", "/compact", "/update", "/rules", "/stats", "/diff", "/doctor", "/save", "/share",
+    "/undo", "/retry", "/init", "/clear", "/exit",
+];
 
 fn palette_items() -> Vec<(String, String)> {
     vec![
@@ -597,6 +724,23 @@ fn handle_dialog_key(
         Some(d) => (d.kind, d.idx, d.items.len()),
         None => return false,
     };
+    if kind == DlgKind::Sessions && (code == KeyCode::Delete || (_mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('d'))) {
+        if let Some(d) = &ui.dlg {
+            if let Some((id, _)) = d.items.get(idx) {
+                let id = id.clone();
+                sessions::delete(&id);
+                let list = sessions::list();
+                ui.dlg = Some(Dlg {
+                    kind: DlgKind::Sessions,
+                    title: "Sessions".into(),
+                    items: list.iter().map(|s| (s.id.clone(), format!("{} · {} turns", s.title, s.turns))).collect(),
+                    idx: 0,
+                });
+                ui.push(Kind::Info, "Deleted session.");
+            }
+        }
+        return false;
+    }
     match code {
         KeyCode::Esc => ui.dlg = None,
         KeyCode::Up => {
@@ -896,6 +1040,49 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 ui.push(Kind::Info, ".pinerules already exists — delete it first to regenerate.");
             } else {
                 return SlashOutcome::Run("Write a concise .pinerules for this project: how to build, test and lint, the code style, and anything a new contributor must know. Use write_file on .pinerules. Keep it a dozen lines max, no preamble.".into());
+            }
+        }
+        "diff" => {
+            let out = std::process::Command::new("git")
+                .args(["--no-pager", "diff"])
+                .current_dir(&agent.cwd)
+                .output();
+            match out {
+                Ok(o) if o.status.success() => {
+                    let text = String::from_utf8_lossy(&o.stdout).to_string();
+                    if text.trim().is_empty() {
+                        ui.push(Kind::Info, "No changes in this session.");
+                    } else {
+                        for line in text.lines().take(200) {
+                            let colored = if line.starts_with('+') && !line.starts_with("+++") {
+                                format!("{}{}\x1b[0m", "\x1b[38;5;114m", line)
+                            } else if line.starts_with('-') && !line.starts_with("---") {
+                                format!("{}{}\x1b[0m", "\x1b[38;5;203m", line)
+                            } else if line.starts_with("@@") {
+                                format!("{}{}\x1b[0m", "\x1b[38;5;111m", line)
+                            } else {
+                                line.to_string()
+                            };
+                            ui.items.push(Item { kind: Kind::Info, text: colored, extra: String::new() });
+                        }
+                    }
+                }
+                _ => ui.push(Kind::Info, "No changes in this session."),
+            }
+        }
+        "share" => {
+            let name = if arg.is_empty() { "pine-session.json".to_string() } else { arg.to_string() };
+            let path = agent.cwd.join(name);
+            let payload = serde_json::json!({
+                "id": session_id,
+                "title": sessions::title_of(&agent.messages),
+                "updatedAt": sessions::now_secs(),
+                "model": agent.cfg.model,
+                "messages": agent.messages,
+            });
+            match std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default()) {
+                Ok(_) => ui.push(Kind::Info, &format!("Shared session → {}", path.display())),
+                Err(e) => ui.push(Kind::Error, &format!("share failed: {e}")),
             }
         }
         "doctor" => {
