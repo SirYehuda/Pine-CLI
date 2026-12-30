@@ -23,6 +23,7 @@ enum Ev {
     ToolResult(String),
     Done(Result<String, String>, Vec<Value>, (u64, u64)),
     Ask(String, Sender<bool>),
+    Note(String),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -504,6 +505,10 @@ impl Ui {
                 let pad = (mw.saturating_sub(vlen(tip))) / 2;
                 main[1 + top + 5 + i] = format!("{}{}", " ".repeat(pad), c_dim(tip));
             }
+            // “button”: press d on an empty line to download and wire it up
+            let button = "[ d — download pine-mcp for me ]";
+            let pad = (mw.saturating_sub(vlen(button))) / 2;
+            main[1 + top + 9] = format!("{}{}", " ".repeat(pad), self.theme.accent_code() + button + "\x1b[0m");
         } else {
             for (i, line) in view.iter().enumerate() {
                 main[1 + i] = fit(line, mw);
@@ -867,6 +872,14 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                         }
                         continue;
                     }
+                    if ui.input.is_empty()
+                        && !ui.busy
+                        && code == KeyCode::Char('d')
+                        && ui.items.is_empty()
+                    {
+                        install_pine_mcp(&ui, &tx);
+                        continue;
+                    }
                     match code {
                         KeyCode::Enter => {
                             let text = ui.input.trim().to_string();
@@ -973,6 +986,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                     }
                 }
                 Ev::ToolResult(r) => ui.push(Kind::Result, &r),
+                Ev::Note(n) => ui.push(Kind::Info, &n),
                 Ev::Ask(question, respond) => {
                     ui.pending_ask = Some((question, respond));
                 }
@@ -1039,6 +1053,50 @@ fn expand_mentions(cwd: &std::path::Path, text: &str) -> (String, Vec<String>) {
         (format!("{text}\n\nAttached files:\n{parts}"), attached)
     }
 }
+
+/// Button action: install pine-mcp with npm and register it in ~/.pine/mcp.json.
+fn install_pine_mcp(ui: &Ui, tx: &Sender<Ev>) {
+    let tx = tx.clone();
+    ui_dummy(ui);
+    std::thread::spawn(move || {
+        use std::process::Command;
+        let _ = tx.send(Ev::Note("Downloading pine-mcp…".into()));
+
+        // already registered?
+        let cfg_path = crate::config::pine_dir().join("mcp.json");
+        let mut cfg: serde_json::Value = std::fs::read_to_string(&cfg_path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| serde_json::json!({ "mcpServers": {} }));
+        if cfg.get("mcpServers").is_none() {
+            cfg["mcpServers"] = serde_json::json!({});
+        }
+        let already = cfg["mcpServers"].get("pine").is_some();
+
+        let out = Command::new("npm")
+            .args(["install", "-g", "pine-mcp"])
+            .output();
+        let npm_ok = out.as_ref().map(|o| o.status.success()).unwrap_or(false);
+
+        cfg["mcpServers"]["pine"] = serde_json::json!({
+            "command": "npx",
+            "args": ["-y", "pine-mcp"]
+        });
+        let _ = std::fs::create_dir_all(crate::config::pine_dir());
+        let _ = std::fs::write(&cfg_path, serde_json::to_string_pretty(&cfg).unwrap_or_default());
+
+        let msg = if npm_ok {
+            format!("pine-mcp installed and added to {} — it is ready on the next start (/mcp lists it).", cfg_path.display())
+        } else if already {
+            format!("pine-mcp was already in {} (npm install failed — npx will fetch it on first use).", cfg_path.display())
+        } else {
+            format!("added pine-mcp to {}; npm install failed, so npx will fetch it on first use.", cfg_path.display())
+        };
+        let _ = tx.send(Ev::Note(msg));
+    });
+}
+
+fn ui_dummy(_ui: &Ui) {}
 
 fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
     crate::api::clear_abort();

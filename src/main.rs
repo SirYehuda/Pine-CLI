@@ -208,7 +208,12 @@ fn main() {
     let _ = std::fs::create_dir_all(tools::backup_dir());
 
     let mut agent = Agent::new(cfg, cwd.clone(), &mode, args.yes);
-    agent.mcp = Some(mcp::McpManager::load());
+    // The full-screen UI loads MCP servers lazily (on the first request) so a slow
+    // server can never block startup; the line modes can connect right away.
+    let interactive_tty = tui::is_tty();
+    if args.plain || !interactive_tty || args.prompt.is_some() {
+        agent.mcp = Some(mcp::McpManager::load());
+    }
 
     if let Some(prompt) = &args.prompt {
         let quiet = args.print;
