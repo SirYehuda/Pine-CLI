@@ -733,7 +733,12 @@ impl Ui {
 
 pub fn run(agent: &mut Agent) -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
-    execute!(stdout(), terminal::EnterAlternateScreen, cursor::Hide)?;
+    execute!(
+        stdout(),
+        terminal::EnterAlternateScreen,
+        cursor::Hide,
+        crossterm::event::EnableMouseCapture
+    )?;
     let mut ui = Ui::new(&agent.cfg.theme, &agent.cfg.model, &agent.mode);
     let (tx, rx) = channel::<Ev>();
     let mut session_id = sessions::new_id();
@@ -743,6 +748,14 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
         ui.draw(w as usize, h as usize);
 
         if event::poll(Duration::from_millis(50))? {
+            if let Event::Mouse(m) = event::read()? {
+                match m.kind {
+                    crossterm::event::MouseEventKind::ScrollUp => ui.scroll = (ui.scroll + 3).min(500),
+                    crossterm::event::MouseEventKind::ScrollDown => ui.scroll = ui.scroll.saturating_sub(3),
+                    _ => {}
+                }
+                continue;
+            }
             if let Event::Key(KeyEvent {
                 code, modifiers, ..
             }) = event::read()?
@@ -981,7 +994,12 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
         }
     }
 
-    execute!(stdout(), cursor::Show, terminal::LeaveAlternateScreen)?;
+    execute!(
+        stdout(),
+        crossterm::event::DisableMouseCapture,
+        cursor::Show,
+        terminal::LeaveAlternateScreen
+    )?;
     terminal::disable_raw_mode()?;
     Ok(())
 }
