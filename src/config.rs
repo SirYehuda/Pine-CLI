@@ -19,6 +19,8 @@ pub struct Config {
     pub fallbacks: Vec<String>,
     #[serde(rename = "formatCommand", default)]
     pub format_command: String,
+    #[serde(rename = "recentModels", default)]
+    pub recent: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -35,36 +37,57 @@ fn default_perm() -> String {
 
 impl Default for Permissions {
     fn default() -> Self {
-        Permissions { edit: "ask".into(), bash: "ask".into() }
+        Permissions {
+            edit: "ask".into(),
+            bash: "ask".into(),
+        }
     }
 }
 
 impl Permissions {
     /// "allow" skips the prompt, "deny" blocks, "ask" prompts.
     pub fn allows(&self, category: &str) -> bool {
-        let p = if category == "bash" { &self.bash } else { &self.edit };
+        let p = if category == "bash" {
+            &self.bash
+        } else {
+            &self.edit
+        };
         p == "allow"
     }
     pub fn denies(&self, category: &str) -> bool {
-        let p = if category == "bash" { &self.bash } else { &self.edit };
+        let p = if category == "bash" {
+            &self.bash
+        } else {
+            &self.edit
+        };
         p == "deny"
     }
     pub fn cycle(&mut self, category: &str) -> String {
         let next = {
-            let cur = if category == "bash" { &self.bash } else { &self.edit };
+            let cur = if category == "bash" {
+                &self.bash
+            } else {
+                &self.edit
+            };
             match cur.as_str() {
                 "ask" => "allow",
                 "allow" => "deny",
                 _ => "ask",
             }
         };
-        if category == "bash" { self.bash = next.into() } else { self.edit = next.into() }
+        if category == "bash" {
+            self.bash = next.into()
+        } else {
+            self.edit = next.into()
+        }
         next.to_string()
     }
 }
 
 pub fn home() -> PathBuf {
-    std::env::var("HOME").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from("."))
+    std::env::var("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."))
 }
 
 pub fn pine_dir() -> PathBuf {
@@ -100,7 +123,9 @@ pub fn load() -> Config {
         }
     }
     if c.base_url.is_empty() {
-        if let Ok(u) = std::env::var("OPENAI_BASE_URL").or_else(|_| std::env::var("OPENAI_API_BASE")) {
+        if let Ok(u) =
+            std::env::var("OPENAI_BASE_URL").or_else(|_| std::env::var("OPENAI_API_BASE"))
+        {
             c.base_url = u;
         }
     }
@@ -145,7 +170,10 @@ mod tests {
 
     #[test]
     fn permissions_serialize() {
-        let p = Permissions { edit: "allow".into(), bash: "deny".into() };
+        let p = Permissions {
+            edit: "allow".into(),
+            bash: "deny".into(),
+        };
         let json = serde_json::to_string(&p).unwrap();
         let back: Permissions = serde_json::from_str(&json).unwrap();
         assert_eq!(back.edit, "allow");

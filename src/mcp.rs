@@ -25,7 +25,11 @@ impl McpServer {
             .ok_or_else(|| format!("{name}: no \"command\" in mcp.json"))?;
         let args: Vec<String> = def["args"]
             .as_array()
-            .map(|a| a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                    .collect()
+            })
             .unwrap_or_default();
 
         let mut cmd = Command::new(command);
@@ -90,7 +94,8 @@ impl McpServer {
     fn request(&mut self, method: &str, params: Value) -> Result<Value, String> {
         let id = self.next_id;
         self.next_id += 1;
-        let line = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
+        let line =
+            json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }).to_string();
         writeln!(self.stdin, "{line}").map_err(|e| e.to_string())?;
         let _ = self.stdin.flush();
 
@@ -156,7 +161,8 @@ pub fn configured_count() -> usize {
         Ok(v) => v,
         Err(_) => return 0,
     };
-    cfg.get("mcpServers").or_else(|| cfg.get("servers"))
+    cfg.get("mcpServers")
+        .or_else(|| cfg.get("servers"))
         .and_then(|d| d.as_object())
         .map(|m| m.len())
         .unwrap_or(0)
@@ -169,7 +175,10 @@ pub struct McpManager {
 
 impl McpManager {
     pub fn load() -> Self {
-        let mut mgr = McpManager { servers: Vec::new(), errors: Vec::new() };
+        let mut mgr = McpManager {
+            servers: Vec::new(),
+            errors: Vec::new(),
+        };
         let text = match std::fs::read_to_string(config_path()) {
             Ok(t) => t,
             Err(_) => return mgr,
@@ -234,7 +243,15 @@ impl McpManager {
 
 pub fn tool_name(server: &str, tool: &str) -> String {
     let clean = |s: &str| -> String {
-        s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+        s.chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect()
     };
     let full = format!("mcp__{}__{}", clean(server), clean(tool));
     full.chars().take(64).collect()
@@ -247,7 +264,10 @@ mod tests {
     #[test]
     fn tool_names_are_sanitised() {
         assert_eq!(tool_name("mock", "add"), "mcp__mock__add");
-        assert_eq!(tool_name("my server", "do.thing"), "mcp__my_server__do_thing");
+        assert_eq!(
+            tool_name("my server", "do.thing"),
+            "mcp__my_server__do_thing"
+        );
         assert!(tool_name("x", &"a".repeat(100)).len() <= 64);
     }
 }

@@ -70,7 +70,16 @@ fn is_header(label: &str) -> bool {
 
 impl Dlg {
     fn new(kind: DlgKind, title: &str, items: Vec<(String, String)>) -> Self {
-        Dlg { kind, title: title.to_string(), items, idx: 0, query: String::new(), free_only: false, text: Vec::new(), scroll: 0 }
+        Dlg {
+            kind,
+            title: title.to_string(),
+            items,
+            idx: 0,
+            query: String::new(),
+            free_only: false,
+            text: Vec::new(),
+            scroll: 0,
+        }
     }
 
     /// Items after applying the typed query (and the free-only toggle for models).
@@ -82,7 +91,11 @@ impl Dlg {
                 if is_header(label) {
                     return q.is_empty();
                 }
-                if self.kind == DlgKind::Models && self.free_only && !(label.to_lowercase().contains("free") || hint.to_lowercase().contains("free")) {
+                if self.kind == DlgKind::Models
+                    && self.free_only
+                    && !(label.to_lowercase().contains("free")
+                        || hint.to_lowercase().contains("free"))
+                {
                     return false;
                 }
                 q.is_empty() || format!("{label} {hint}").to_lowercase().contains(&q)
@@ -129,7 +142,9 @@ struct Prompt {
 const HINTS: &str =
     " /help · Ctrl+P palette · Ctrl+T details · PgUp/PgDn scroll · Enter send · Ctrl+C quit";
 
-fn c_dim(x: &str) -> String { format!("\x1b[2m{x}\x1b[0m") }
+fn c_dim(x: &str) -> String {
+    format!("\x1b[2m{x}\x1b[0m")
+}
 
 fn vlen(s: &str) -> usize {
     let mut n = 0;
@@ -277,7 +292,10 @@ impl Ui {
             let frag = &before[at + 1..];
             if !frag.contains(' ') {
                 let files = crate::tools::list_files(cwd, 800);
-                let mut hits: Vec<String> = files.into_iter().filter(|f| f.starts_with(frag) && f != frag).collect();
+                let mut hits: Vec<String> = files
+                    .into_iter()
+                    .filter(|f| f.starts_with(frag) && f != frag)
+                    .collect();
                 hits.truncate(30);
                 if !hits.is_empty() {
                     self.completion = Some(hits);
@@ -306,8 +324,12 @@ impl Ui {
     }
 
     fn accept_completion(&mut self) {
-        let Some(items) = self.completion.take() else { return };
-        let Some(pick) = items.get(self.completion_idx).cloned() else { return };
+        let Some(items) = self.completion.take() else {
+            return;
+        };
+        let Some(pick) = items.get(self.completion_idx).cloned() else {
+            return;
+        };
         let before = &self.input[..self.cursor.min(self.input.len())];
         if let Some(at) = before.rfind('@') {
             let keep = &before[..at];
@@ -363,7 +385,12 @@ impl Ui {
                 Kind::Result => {
                     if self.expanded {
                         for l in it.text.lines().take(8) {
-                            out.push(format!("{:width$}\x1b[2m{}\x1b[0m", "", clip(l, body_w), width = LABEL + 3));
+                            out.push(format!(
+                                "{:width$}\x1b[2m{}\x1b[0m",
+                                "",
+                                clip(l, body_w),
+                                width = LABEL + 3
+                            ));
                         }
                     }
                 }
@@ -427,7 +454,10 @@ impl Ui {
         let right = format!("{}{} · {} ", self.model, usage, state);
         let left = format!(" {} ", self.mode);
         let gap = mw.saturating_sub(vlen(&left) + vlen(&right)).max(1);
-        main[0] = format!("\x1b[7m{}", fit(&format!("{left}{}{right}", " ".repeat(gap)), mw));
+        main[0] = format!(
+            "\x1b[7m{}",
+            fit(&format!("{left}{}{right}", " ".repeat(gap)), mw)
+        );
 
         let body = self.body_lines(mw);
         let transcript_h = h.saturating_sub(5).max(1);
@@ -464,18 +494,31 @@ impl Ui {
             None => self.input.clone(),
         };
         let shown = if shown_src.chars().count() > inner {
-            shown_src.chars().skip(shown_src.chars().count() - inner).collect::<String>()
+            shown_src
+                .chars()
+                .skip(shown_src.chars().count() - inner)
+                .collect::<String>()
         } else {
             shown_src
         };
-        let filled = format!("{}{}", shown, " ".repeat(inner.saturating_sub(vlen(&shown))));
-        main[y_in - 1] = format!("\x1b[2m{}\x1b[0m", fit(&format!("╭{}╮", "─".repeat(mw.saturating_sub(2))), mw));
+        let filled = format!(
+            "{}{}",
+            shown,
+            " ".repeat(inner.saturating_sub(vlen(&shown)))
+        );
+        main[y_in - 1] = format!(
+            "\x1b[2m{}\x1b[0m",
+            fit(&format!("╭{}╮", "─".repeat(mw.saturating_sub(2))), mw)
+        );
         main[y_in] = format!(
             "\x1b[2m│\x1b[0m{} › \x1b[0m{}\x1b[2m│\x1b[0m",
             self.theme.accent_code(),
             filled
         );
-        main[y_in + 1] = format!("\x1b[2m{}\x1b[0m", fit(&format!("╰{}╯", "─".repeat(mw.saturating_sub(2))), mw));
+        main[y_in + 1] = format!(
+            "\x1b[2m{}\x1b[0m",
+            fit(&format!("╰{}╯", "─".repeat(mw.saturating_sub(2))), mw)
+        );
 
         // footer
         let foot = if let Some(p) = &self.prompt {
@@ -486,8 +529,20 @@ impl Ui {
             format!(" {}", self.status)
         } else if let Some(d) = &self.dlg {
             let extra = if d.kind == DlgKind::Models {
-                format!("{}{}", if d.free_only { " · free only" } else { "" }, if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) })
-            } else if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) };
+                format!(
+                    "{}{}",
+                    if d.free_only { " · free only" } else { "" },
+                    if d.query.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · ‘{}’", d.query)
+                    }
+                )
+            } else if d.query.is_empty() {
+                String::new()
+            } else {
+                format!(" · ‘{}’", d.query)
+            };
             format!(" {}{} — ↑↓ · enter · esc", d.title, extra)
         } else {
             HINTS.to_string()
@@ -516,11 +571,19 @@ impl Ui {
                 let by = (h.saturating_sub(bh)) / 2;
                 let s0 = d.idx.saturating_sub(1).min(items.len().saturating_sub(max));
                 let mut rows: Vec<String> = Vec::new();
-                let head = if d.query.is_empty() { d.title.clone() } else { d.query.clone() };
+                let head = if d.query.is_empty() {
+                    d.title.clone()
+                } else {
+                    d.query.clone()
+                };
                 let inner = bw - 2;
                 let leftpart = format!(" {} ", head);
                 let gap = inner.saturating_sub(vlen(&leftpart) + 4).max(1);
-                rows.push(format!(" {}{}\x1b[2mesc \x1b[0m", leftpart, " ".repeat(gap)));
+                rows.push(format!(
+                    " {}{}\x1b[2mesc \x1b[0m",
+                    leftpart,
+                    " ".repeat(gap)
+                ));
                 for i in 0..max {
                     let idx = s0 + i;
                     if idx >= items.len() {
@@ -528,10 +591,18 @@ impl Ui {
                     }
                     let (label, hint) = &items[idx];
                     if is_header(label) {
-                        rows.push(format!("\x1b[2m{}\x1b[0m", fit(&format!(" {}", label.trim_start_matches("== ")), bw - 2)));
+                        rows.push(format!(
+                            "\x1b[2m{}\x1b[0m",
+                            fit(&format!(" {}", label.trim_start_matches("== ")), bw - 2)
+                        ));
                         continue;
                     }
-                    let text = format!(" {}{} {}", if idx == d.idx { "▸ " } else { "  " }, label, hint);
+                    let text = format!(
+                        " {}{} {}",
+                        if idx == d.idx { "▸ " } else { "  " },
+                        label,
+                        hint
+                    );
                     let line = if idx == d.idx {
                         format!("\x1b[7m{}\x1b[0m", fit(&text, bw - 2))
                     } else {
@@ -547,12 +618,21 @@ impl Ui {
                 let bottom = format!("╰{}╯", "─".repeat(bw - 2));
                 let put = |main: &mut Vec<String>, y: usize, s: &str| {
                     if y < main.len() {
-                        main[y] = format!("{}{}{}", " ".repeat(bx), s, " ".repeat(mw.saturating_sub(bx + bw)));
+                        main[y] = format!(
+                            "{}{}{}",
+                            " ".repeat(bx),
+                            s,
+                            " ".repeat(mw.saturating_sub(bx + bw))
+                        );
                     }
                 };
                 put(&mut main, by, &format!("\x1b[2m{top}\x1b[0m"));
                 for (i, r) in rows.iter().take(bh - 2).enumerate() {
-                    put(&mut main, by + 1 + i, &format!("\x1b[2m│\x1b[0m{r}\x1b[2m│\x1b[0m"));
+                    put(
+                        &mut main,
+                        by + 1 + i,
+                        &format!("\x1b[2m│\x1b[0m{r}\x1b[2m│\x1b[0m"),
+                    );
                 }
                 put(&mut main, by + bh - 1, &format!("\x1b[2m{bottom}\x1b[0m"));
             }
@@ -561,13 +641,24 @@ impl Ui {
         // completion popup above the input box
         if let Some(items) = &self.completion {
             let max = items.len().min(6);
-            let s0 = self.completion_idx.saturating_sub(2).min(items.len().saturating_sub(max));
+            let s0 = self
+                .completion_idx
+                .saturating_sub(2)
+                .min(items.len().saturating_sub(max));
             for i in 0..max {
                 let idx = s0 + i;
                 if idx >= items.len() {
                     break;
                 }
-                let text = format!("  {} {}", if idx == self.completion_idx { "▸" } else { " " }, items[idx]);
+                let text = format!(
+                    "  {} {}",
+                    if idx == self.completion_idx {
+                        "▸"
+                    } else {
+                        " "
+                    },
+                    items[idx]
+                );
                 let line = if idx == self.completion_idx {
                     format!("\x1b[7m{}\x1b[0m", fit(&text, mw))
                 } else {
@@ -582,10 +673,21 @@ impl Ui {
 
         // ---- bottom status bar ------------------------------------------------
         let mcp = crate::mcp::configured_count();
-        let left_status = if mcp > 0 { format!(" ● {} MCP  /mcp", mcp) } else { " ● 0 MCP  /mcp".to_string() };
+        let left_status = if mcp > 0 {
+            format!(" ● {} MCP  /mcp", mcp)
+        } else {
+            " ● 0 MCP  /mcp".to_string()
+        };
         let right_status = format!("v{} ", crate::VERSION);
-        let gap = mw.saturating_sub(vlen(&left_status) + vlen(&right_status)).max(1);
-        let bar = format!("\x1b[2m{}{}{}\x1b[0m", left_status, " ".repeat(gap), right_status);
+        let gap = mw
+            .saturating_sub(vlen(&left_status) + vlen(&right_status))
+            .max(1);
+        let bar = format!(
+            "\x1b[2m{}{}{}\x1b[0m",
+            left_status,
+            " ".repeat(gap),
+            right_status
+        );
 
         // ---- compose and emit -------------------------------------------------
         let mut out = String::new();
@@ -615,7 +717,6 @@ impl Ui {
         out.push_str(&format!("\x1b[{};1H{}\x1b[0m", h, fit(&bar, w)));
         self.emit(&out);
     }
-
 }
 
 pub fn run(agent: &mut Agent) -> std::io::Result<()> {
@@ -630,7 +731,10 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
         ui.draw(w as usize, h as usize);
 
         if event::poll(Duration::from_millis(50))? {
-            if let Event::Key(KeyEvent { code, modifiers, .. }) = event::read()? {
+            if let Event::Key(KeyEvent {
+                code, modifiers, ..
+            }) = event::read()?
+            {
                 // approval prompt takes priority
                 if let Some((_, respond)) = ui.pending_ask.take() {
                     let yes = matches!(code, KeyCode::Char('y') | KeyCode::Char('Y'));
@@ -689,24 +793,38 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                         }
                         KeyCode::Char('t') => ui.expanded = !ui.expanded,
                         KeyCode::Char('p') => {
-                            ui.dlg = Some(Dlg::new(DlgKind::Palette, "Search commands".into(), palette_items()))
+                            ui.dlg = Some(Dlg::new(
+                                DlgKind::Palette,
+                                "Search commands".into(),
+                                palette_items(),
+                            ))
                         }
                         KeyCode::Char('u') => {
                             ui.input.clear();
                             ui.cursor = 0;
                         }
-                        KeyCode::Char('x') => { ui.chord = true; }
+                        KeyCode::Char('x') => {
+                            ui.chord = true;
+                        }
                         _ => {}
                     }
                 } else {
                     if ui.chord {
                         ui.chord = false;
                         match code {
-                            KeyCode::Char('l') => { let _ = run_slash(agent, "/sessions", &mut ui, &mut session_id); }
-                            KeyCode::Char('m') => { let _ = run_slash(agent, "/models", &mut ui, &mut session_id); }
+                            KeyCode::Char('l') => {
+                                let _ = run_slash(agent, "/sessions", &mut ui, &mut session_id);
+                            }
+                            KeyCode::Char('m') => {
+                                let _ = run_slash(agent, "/models", &mut ui, &mut session_id);
+                            }
                             KeyCode::Char('s') => open_settings(agent, &mut ui),
-                            KeyCode::Char('t') => { let _ = run_slash(agent, "/theme", &mut ui, &mut session_id); }
-                            KeyCode::Char('a') => { let _ = run_slash(agent, "/allow all", &mut ui, &mut session_id); }
+                            KeyCode::Char('t') => {
+                                let _ = run_slash(agent, "/theme", &mut ui, &mut session_id);
+                            }
+                            KeyCode::Char('a') => {
+                                let _ = run_slash(agent, "/allow all", &mut ui, &mut session_id);
+                            }
                             _ => {}
                         }
                         continue;
@@ -773,7 +891,8 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                         }
                         KeyCode::Down => {
                             if let Some(items) = &ui.completion {
-                                ui.completion_idx = (ui.completion_idx + 1).min(items.len().saturating_sub(1));
+                                ui.completion_idx =
+                                    (ui.completion_idx + 1).min(items.len().saturating_sub(1));
                             } else if let Some(i) = ui.hist_idx {
                                 if i + 1 < ui.history.len() {
                                     ui.hist_idx = Some(i + 1);
@@ -833,7 +952,11 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                                 title: sessions::title_of(&agent.messages),
                                 updated_at: sessions::now_secs(),
                                 model: agent.cfg.model.clone(),
-                                turns: agent.messages.iter().filter(|m| m["role"] == "user").count(),
+                                turns: agent
+                                    .messages
+                                    .iter()
+                                    .filter(|m| m["role"] == "user")
+                                    .count(),
                                 messages: agent.messages.clone(),
                             };
                             sessions::save(&s);
@@ -880,7 +1003,11 @@ fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
     let shown = if attached.is_empty() {
         text.to_string()
     } else {
-        format!("{text}  (+{} file{})", attached.len(), if attached.len() > 1 { "s" } else { "" })
+        format!(
+            "{text}  (+{} file{})",
+            attached.len(),
+            if attached.len() > 1 { "s" } else { "" }
+        )
     };
     ui.push(Kind::User, &shown);
     ui.busy = true;
@@ -913,22 +1040,75 @@ fn start_run(agent: &Agent, ui: &mut Ui, tx: &Sender<Ev>, text: &str) {
         let mut on_result = |r: &str| {
             let _ = tx5.send(Ev::ToolResult(r.to_string()));
         };
-        let res = a.run(&prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask);
+        let res = a.run(
+            &prompt,
+            &mut on_delta,
+            &mut on_tool,
+            &mut on_result,
+            &mut ask,
+        );
         let _ = tx2.send(Ev::Done(res, a.messages.clone(), a.usage));
     });
 }
 
 const COMMANDS: &[&str] = &[
-    "/help", "/model", "/models", "/connect", "/key", "/mode", "/cwd", "/theme", "/sessions",
-    "/allow", "/compact", "/update", "/rules", "/stats", "/diff", "/doctor", "/save", "/share",
-    "/undo", "/retry", "/init", "/clear", "/exit",
+    "/help",
+    "/model",
+    "/models",
+    "/connect",
+    "/key",
+    "/mode",
+    "/cwd",
+    "/theme",
+    "/sessions",
+    "/allow",
+    "/compact",
+    "/update",
+    "/rules",
+    "/stats",
+    "/diff",
+    "/doctor",
+    "/save",
+    "/share",
+    "/undo",
+    "/retry",
+    "/init",
+    "/clear",
+    "/exit",
     // Claude Code–style commands
-    "/add-dir", "/agents", "/bug", "/config", "/context", "/cost", "/export", "/hooks",
-    "/login", "/logout", "/mcp", "/memory", "/output-style", "/permissions", "/pr-comments",
-    "/release-notes", "/reset", "/resume", "/review", "/rewind", "/status", "/statusline",
-    "/terminal-setup", "/todos", "/usage", "/vim",
+    "/add-dir",
+    "/agents",
+    "/bug",
+    "/config",
+    "/context",
+    "/cost",
+    "/export",
+    "/hooks",
+    "/login",
+    "/logout",
+    "/mcp",
+    "/memory",
+    "/output-style",
+    "/permissions",
+    "/pr-comments",
+    "/release-notes",
+    "/reset",
+    "/resume",
+    "/review",
+    "/rewind",
+    "/status",
+    "/statusline",
+    "/terminal-setup",
+    "/todos",
+    "/usage",
+    "/vim",
     // opencode-style commands
-    "/new", "/details", "/editor", "/abort", "/redo", "/themes",
+    "/new",
+    "/details",
+    "/editor",
+    "/abort",
+    "/redo",
+    "/themes",
 ];
 
 /// Copy text with whichever clipboard tool exists (pbcopy / wl-copy / xclip / clip).
@@ -938,7 +1118,11 @@ fn copy_to_clipboard(text: &str) -> Option<String> {
     } else if cfg!(target_os = "windows") {
         vec![("clip", vec![])]
     } else {
-        vec![("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"]), ("xsel", vec!["-ib"])]
+        vec![
+            ("wl-copy", vec![]),
+            ("xclip", vec!["-selection", "clipboard"]),
+            ("xsel", vec!["-ib"]),
+        ]
     };
     for (cmd, args) in candidates {
         use std::io::Write;
@@ -1031,7 +1215,6 @@ enum SlashOutcome {
     Run(String),
 }
 
-
 fn apply_prompt(agent: &mut Agent, ui: &mut Ui, p: Prompt) {
     let value = p.value.trim().to_string();
     match p.action {
@@ -1054,7 +1237,11 @@ fn apply_prompt(agent: &mut Agent, ui: &mut Ui, p: Prompt) {
             open_settings(agent, ui);
         }
         PromptAction::Fallbacks => {
-            agent.cfg.fallbacks = value.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            agent.cfg.fallbacks = value
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
             config::save(&agent.cfg);
             open_settings(agent, ui);
         }
@@ -1089,18 +1276,35 @@ fn open_text(ui: &mut Ui, title: &str, lines: Vec<String>) {
 }
 
 fn open_settings(agent: &Agent, ui: &mut Ui) {
-    let fb = if agent.cfg.fallbacks.is_empty() { "(none)".to_string() } else { agent.cfg.fallbacks.join(", ") };
-    let fmt = if agent.cfg.format_command.is_empty() { "(none)".to_string() } else { agent.cfg.format_command.clone() };
+    let fb = if agent.cfg.fallbacks.is_empty() {
+        "(none)".to_string()
+    } else {
+        agent.cfg.fallbacks.join(", ")
+    };
+    let fmt = if agent.cfg.format_command.is_empty() {
+        "(none)".to_string()
+    } else {
+        agent.cfg.format_command.clone()
+    };
     let items = vec![
         ("Model".to_string(), agent.cfg.model.clone()),
         ("Mode".to_string(), agent.mode.clone()),
-        ("Edits permission".to_string(), agent.cfg.permissions.edit.clone()),
-        ("Shell permission".to_string(), agent.cfg.permissions.bash.clone()),
+        (
+            "Edits permission".to_string(),
+            agent.cfg.permissions.edit.clone(),
+        ),
+        (
+            "Shell permission".to_string(),
+            agent.cfg.permissions.bash.clone(),
+        ),
         ("Theme".to_string(), agent.cfg.theme.clone()),
         ("Base URL".to_string(), agent.cfg.base_url.clone()),
         ("Fallbacks".to_string(), fb),
         ("Formatter".to_string(), fmt),
-        ("Working directory".to_string(), agent.cwd.display().to_string()),
+        (
+            "Working directory".to_string(),
+            agent.cwd.display().to_string(),
+        ),
     ];
     ui.dlg = Some(Dlg::new(DlgKind::Settings, "Settings", items));
 }
@@ -1128,8 +1332,12 @@ fn handle_dialog_key(
                 return false;
             }
             KeyCode::Char('f') => {
-                let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+                let picked = ui
+                    .dlg
+                    .as_ref()
+                    .and_then(|d| d.visible().get(d.idx).cloned());
                 if let Some((id, _)) = picked {
+                    let id = id.trim_start_matches("★ ").to_string();
                     if let Some(pos) = agent.cfg.pinned.iter().position(|p| p == &id) {
                         agent.cfg.pinned.remove(pos);
                         ui.push(Kind::Info, &format!("Unpinned {id}"));
@@ -1146,23 +1354,44 @@ fn handle_dialog_key(
     }
 
     // sessions: Del deletes, Ctrl+R renames
-    if kind == DlgKind::Sessions && mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('r') {
-        let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+    if kind == DlgKind::Sessions
+        && mods.contains(KeyModifiers::CONTROL)
+        && code == KeyCode::Char('r')
+    {
+        let picked = ui
+            .dlg
+            .as_ref()
+            .and_then(|d| d.visible().get(d.idx).cloned());
         if let Some((id, _)) = picked {
             if let Some(mut s) = sessions::load(&id) {
-                ui.prompt = Some(Prompt { question: "New title: ".into(), value: s.title.clone(), action: PromptAction::RenameSession(id.clone()) });
+                ui.prompt = Some(Prompt {
+                    question: "New title: ".into(),
+                    value: s.title.clone(),
+                    action: PromptAction::RenameSession(id.clone()),
+                });
                 ui.dlg = None;
             }
         }
         return false;
     }
-    if kind == DlgKind::Sessions && (code == KeyCode::Delete || (mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('d'))) {
-        let picked = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+    if kind == DlgKind::Sessions
+        && (code == KeyCode::Delete
+            || (mods.contains(KeyModifiers::CONTROL) && code == KeyCode::Char('d')))
+    {
+        let picked = ui
+            .dlg
+            .as_ref()
+            .and_then(|d| d.visible().get(d.idx).cloned());
         if let Some((id, _)) = picked {
             sessions::delete(&id);
             let list = sessions::list();
-            ui.dlg = Some(Dlg::new(DlgKind::Sessions, "Sessions",
-                list.iter().map(|s| (s.id.clone(), format!("{} · {} turns", s.title, s.turns))).collect()));
+            ui.dlg = Some(Dlg::new(
+                DlgKind::Sessions,
+                "Sessions",
+                list.iter()
+                    .map(|s| (s.id.clone(), format!("{} · {} turns", s.title, s.turns)))
+                    .collect(),
+            ));
             ui.push(Kind::Info, "Deleted session.");
         }
         return false;
@@ -1220,7 +1449,10 @@ fn handle_dialog_key(
             }
         }
         KeyCode::Enter => {
-            let chosen = ui.dlg.as_ref().and_then(|d| d.visible().get(d.idx).cloned());
+            let chosen = ui
+                .dlg
+                .as_ref()
+                .and_then(|d| d.visible().get(d.idx).cloned());
             ui.dlg = None;
             if let Some((label, _)) = chosen.filter(|(l, _)| !is_header(l)) {
                 match kind {
@@ -1241,7 +1473,9 @@ fn handle_dialog_key(
                         }
                     }
                     DlgKind::Settings => match label.as_str() {
-                        "Model" => { let _ = run_slash(agent, "/models", ui, session_id); }
+                        "Model" => {
+                            let _ = run_slash(agent, "/models", ui, session_id);
+                        }
                         "Mode" => {
                             let modes = ["code", "architect", "ask", "debug"];
                             let cur = modes.iter().position(|m| *m == agent.mode).unwrap_or(0);
@@ -1251,36 +1485,61 @@ fn handle_dialog_key(
                             open_settings(agent, ui);
                         }
                         "Edits permission" | "Shell permission" => {
-                            let cat = if label.starts_with("Edits") { "edit" } else { "bash" };
+                            let cat = if label.starts_with("Edits") {
+                                "edit"
+                            } else {
+                                "bash"
+                            };
                             let v = agent.cfg.permissions.cycle(cat);
                             config::save(&agent.cfg);
                             ui.push(Kind::Info, &format!("{label}: {v}"));
                             open_settings(agent, ui);
                         }
-                        "Theme" => { let _ = run_slash(agent, "/theme", ui, session_id); }
+                        "Theme" => {
+                            let _ = run_slash(agent, "/theme", ui, session_id);
+                        }
                         "Base URL" => {
                             let cur = agent.cfg.base_url.clone();
-                            ui.prompt = Some(Prompt { question: "Base URL: ".into(), value: cur, action: PromptAction::BaseUrl });
+                            ui.prompt = Some(Prompt {
+                                question: "Base URL: ".into(),
+                                value: cur,
+                                action: PromptAction::BaseUrl,
+                            });
                         }
                         "Fallbacks" => {
                             let cur = agent.cfg.fallbacks.join(", ");
-                            ui.prompt = Some(Prompt { question: "Fallback models (comma separated): ".into(), value: cur, action: PromptAction::Fallbacks });
+                            ui.prompt = Some(Prompt {
+                                question: "Fallback models (comma separated): ".into(),
+                                value: cur,
+                                action: PromptAction::Fallbacks,
+                            });
                         }
                         "Formatter" => {
                             let cur = agent.cfg.format_command.clone();
-                            ui.prompt = Some(Prompt { question: "Format command ({file} placeholder): ".into(), value: cur, action: PromptAction::Formatter });
+                            ui.prompt = Some(Prompt {
+                                question: "Format command ({file} placeholder): ".into(),
+                                value: cur,
+                                action: PromptAction::Formatter,
+                            });
                         }
                         "Working directory" => {
                             let cur = agent.cwd.display().to_string();
-                            ui.prompt = Some(Prompt { question: "Working directory: ".into(), value: cur, action: PromptAction::Cwd });
+                            ui.prompt = Some(Prompt {
+                                question: "Working directory: ".into(),
+                                value: cur,
+                                action: PromptAction::Cwd,
+                            });
                         }
                         _ => {}
-                    }
+                    },
                     DlgKind::Connect => {
                         if let Some(p) = PROVIDERS.iter().find(|p| p.name == label) {
                             agent.cfg.base_url = p.base_url.to_string();
                             config::save(&agent.cfg);
-                            ui.push(Kind::Info, &format!("Provider: {} — {}", p.name, p.base_url));
+                            ui.push(
+                                Kind::Info,
+                                &format!("Provider: {} — {}", p.name, p.base_url),
+                            );
                             ui.push(Kind::Info, "Now run: /key <your-api-key>");
                         }
                     }
@@ -1297,6 +1556,11 @@ fn handle_dialog_key(
                     DlgKind::Models => {
                         let chosen = label.trim_start_matches("★ ").to_string();
                         agent.cfg.model = chosen.clone();
+                        let mut recent = agent.cfg.recent.clone();
+                        recent.retain(|m| m != &chosen);
+                        recent.insert(0, chosen.clone());
+                        recent.truncate(6);
+                        agent.cfg.recent = recent;
                         config::save(&agent.cfg);
                         ui.model = chosen.clone();
                         ui.push(Kind::Info, &format!("Model: {chosen}"));
@@ -1389,12 +1653,21 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         }
         "mode" => {
             if arg.is_empty() {
-                ui.push(Kind::Info, &format!("Modes: code, architect, ask, debug (current: {})", agent.mode));
+                ui.push(
+                    Kind::Info,
+                    &format!(
+                        "Modes: code, architect, ask, debug (current: {})",
+                        agent.mode
+                    ),
+                );
             } else if agent.set_mode(arg) {
                 ui.mode = arg.to_string();
                 ui.push(Kind::Info, &format!("Mode: {arg}"));
             } else {
-                ui.push(Kind::Info, "Unknown mode — use code, architect, ask or debug");
+                ui.push(
+                    Kind::Info,
+                    "Unknown mode — use code, architect, ask or debug",
+                );
             }
         }
         "cwd" => {
@@ -1415,12 +1688,50 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "models" => match api::list_models(&agent.cfg) {
             Ok(list) => {
                 let mut items: Vec<(String, String)> = Vec::new();
+                let mut seen: Vec<String> = Vec::new();
+                agent.cfg.pinned = agent
+                    .cfg
+                    .pinned
+                    .iter()
+                    .map(|p| p.trim_start_matches("★ ").to_string())
+                    .filter(|p| {
+                        let fresh = !seen.contains(p);
+                        seen.push(p.clone());
+                        fresh
+                    })
+                    .collect();
+                if !agent.cfg.pinned.is_empty() {
+                    items.push(("== Pinned".into(), String::new()));
+                }
                 for pinned in agent.cfg.pinned.iter() {
-                    let hint = list.iter().find(|(id, _)| id == pinned).map(|(_, p)| p.clone()).unwrap_or_default();
+                    let hint = list
+                        .iter()
+                        .find(|(id, _)| id == pinned)
+                        .map(|(_, p)| p.clone())
+                        .unwrap_or_default();
                     items.push((format!("★ {pinned}"), hint));
                 }
+                let recent: Vec<String> = agent
+                    .cfg
+                    .recent
+                    .iter()
+                    .filter(|m| !agent.cfg.pinned.contains(m))
+                    .cloned()
+                    .collect();
+                if !recent.is_empty() {
+                    items.push(("== Recent".into(), String::new()));
+                    for m in recent {
+                        let hint = list
+                            .iter()
+                            .find(|(id, _)| id == &m)
+                            .map(|(_, p)| p.clone())
+                            .unwrap_or_default();
+                        items.push((m, hint));
+                    }
+                }
+                items.push(("== All models".into(), String::new()));
                 for (id, p) in list {
-                    if !agent.cfg.pinned.contains(&id) {
+                    if !agent.cfg.pinned.contains(&id) && !agent.cfg.recent.contains(&id) {
                         items.push((id, p));
                     }
                 }
@@ -1441,7 +1752,11 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "connect" => {
             let mut items: Vec<(String, String)> = Vec::new();
             for p in PROVIDERS {
-                let hint = if p.base_url == agent.cfg.base_url { "current".to_string() } else { p.base_url.to_string() };
+                let hint = if p.base_url == agent.cfg.base_url {
+                    "current".to_string()
+                } else {
+                    p.base_url.to_string()
+                };
                 items.push((p.name.to_string(), hint));
             }
             ui.dlg = Some(Dlg::new(DlgKind::Connect, "Connect a provider", items));
@@ -1458,7 +1773,16 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "theme" => {
             let items: Vec<(String, String)> = theme::THEMES
                 .iter()
-                .map(|t| (t.name.to_string(), if t.name == agent.cfg.theme { "current".into() } else { String::new() }))
+                .map(|t| {
+                    (
+                        t.name.to_string(),
+                        if t.name == agent.cfg.theme {
+                            "current".into()
+                        } else {
+                            String::new()
+                        },
+                    )
+                })
                 .collect();
             ui.dlg = Some(Dlg::new(DlgKind::Themes, "Themes", items));
         }
@@ -1484,8 +1808,12 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                     agent.cfg.permissions.edit = arg.to_string();
                     agent.cfg.permissions.bash = arg.to_string();
                 }
-                "edit" => { agent.cfg.permissions.cycle("edit"); }
-                "bash" => { agent.cfg.permissions.cycle("bash"); }
+                "edit" => {
+                    agent.cfg.permissions.cycle("edit");
+                }
+                "bash" => {
+                    agent.cfg.permissions.cycle("bash");
+                }
                 "" => {}
                 _ => {
                     ui.push(Kind::Info, "Use /allow all | ask | deny | edit | bash");
@@ -1495,7 +1823,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             config::save(&agent.cfg);
             ui.push(
                 Kind::Info,
-                &format!("edits: {} · shell: {}", agent.cfg.permissions.edit, agent.cfg.permissions.bash),
+                &format!(
+                    "edits: {} · shell: {}",
+                    agent.cfg.permissions.edit, agent.cfg.permissions.bash
+                ),
             );
         }
         "compact" => {
@@ -1514,32 +1845,51 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            let tail: String = convo.chars().rev().take(60000).collect::<Vec<_>>().into_iter().rev().collect();
+            let tail: String = convo
+                .chars()
+                .rev()
+                .take(60000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
             let req = json!([
                 {"role": "system", "content": "You compress coding-agent conversations into short notes."},
                 {"role": "user", "content": format!("Summarize this conversation into concise notes: the goal, decisions, files touched, and open next steps. Under 200 words.\n\n{tail}")}
             ]);
             match api::chat_stream(&agent.cfg, &req, &json!([]), &mut |_| {}) {
                 Ok(r) => {
-                    let sys = agent.messages.first().cloned().unwrap_or(json!({"role":"system","content":""}));
-                    agent.messages = vec![sys, json!({"role":"user","content": format!("Summary of the conversation so far:\n{}", r.content)})];
+                    let sys = agent
+                        .messages
+                        .first()
+                        .cloned()
+                        .unwrap_or(json!({"role":"system","content":""}));
+                    agent.messages = vec![
+                        sys,
+                        json!({"role":"user","content": format!("Summary of the conversation so far:\n{}", r.content)}),
+                    ];
                     ui.push(Kind::Info, "Compacted the conversation into a summary.");
                 }
                 Err(e) => ui.push(Kind::Error, &format!("compact failed: {e}")),
             }
         }
-        "update" => {
-            match check_update() {
-                Ok(Some(latest)) => {
-                    ui.push(Kind::Info, &format!("newer version available: {latest}"));
-                    ui.push(Kind::Info, "Run: git pull  (from the repo) or npm i -g pine-agent@latest");
-                }
-                Ok(None) => ui.push(Kind::Info, "Already up to date."),
-                Err(e) => ui.push(Kind::Error, &format!("update check failed: {e}")),
+        "update" => match check_update() {
+            Ok(Some(latest)) => {
+                ui.push(Kind::Info, &format!("newer version available: {latest}"));
+                ui.push(
+                    Kind::Info,
+                    "Run: git pull  (from the repo) or npm i -g pine-agent@latest",
+                );
             }
-        }
+            Ok(None) => ui.push(Kind::Info, "Already up to date."),
+            Err(e) => ui.push(Kind::Error, &format!("update check failed: {e}")),
+        },
         "save" => {
-            let name = if arg.is_empty() { "pine-transcript.md".to_string() } else { arg.to_string() };
+            let name = if arg.is_empty() {
+                "pine-transcript.md".to_string()
+            } else {
+                arg.to_string()
+            };
             let path = agent.cwd.join(&name);
             let mut body = String::from("# pine transcript\n\n");
             for m in agent.messages.iter().skip(1) {
@@ -1582,7 +1932,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             if restored == 0 {
                 ui.push(Kind::Info, "Nothing to undo.");
             } else {
-                ui.push(Kind::Info, &format!("Restored {restored} file(s) from the last change."));
+                ui.push(
+                    Kind::Info,
+                    &format!("Restored {restored} file(s) from the last change."),
+                );
             }
         }
         "retry" => {
@@ -1595,7 +1948,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "init" => {
             let p = agent.cwd.join(".pinerules");
             if p.exists() {
-                ui.push(Kind::Info, ".pinerules already exists — delete it first to regenerate.");
+                ui.push(
+                    Kind::Info,
+                    ".pinerules already exists — delete it first to regenerate.",
+                );
             } else {
                 return SlashOutcome::Run("Write a concise .pinerules for this project: how to build, test and lint, the code style, and anything a new contributor must know. Use write_file on .pinerules. Keep it a dozen lines max, no preamble.".into());
             }
@@ -1621,7 +1977,11 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                             } else {
                                 line.to_string()
                             };
-                            ui.items.push(Item { kind: Kind::Info, text: colored, extra: String::new() });
+                            ui.items.push(Item {
+                                kind: Kind::Info,
+                                text: colored,
+                                extra: String::new(),
+                            });
                         }
                     }
                 }
@@ -1629,7 +1989,11 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             }
         }
         "share" => {
-            let name = if arg.is_empty() { "pine-session.json".to_string() } else { arg.to_string() };
+            let name = if arg.is_empty() {
+                "pine-session.json".to_string()
+            } else {
+                arg.to_string()
+            };
             let path = agent.cwd.join(name);
             let payload = serde_json::json!({
                 "id": session_id,
@@ -1638,7 +2002,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 "model": agent.cfg.model,
                 "messages": agent.messages,
             });
-            match std::fs::write(&path, serde_json::to_string_pretty(&payload).unwrap_or_default()) {
+            match std::fs::write(
+                &path,
+                serde_json::to_string_pretty(&payload).unwrap_or_default(),
+            ) {
                 Ok(_) => ui.push(Kind::Info, &format!("Shared session → {}", path.display())),
                 Err(e) => ui.push(Kind::Error, &format!("share failed: {e}")),
             }
@@ -1647,7 +2014,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             let mut page: Vec<String> = Vec::new();
             let path = crate::mcp::config_path();
             if !path.exists() {
-                ui.push(Kind::Info, &format!("No MCP servers configured ({}).", path.display()));
+                ui.push(
+                    Kind::Info,
+                    &format!("No MCP servers configured ({}).", path.display()),
+                );
                 ui.push(Kind::Info, "Add them to ~/.pine/mcp.json: { \"mcpServers\": { \"files\": { \"command\": \"npx\", \"args\": [\"-y\", \"@modelcontextprotocol/server-filesystem\", \"/tmp\"] } } }");
             } else {
                 let mgr = crate::mcp::McpManager::load();
@@ -1669,16 +2039,44 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         "doctor" => {
             let lines = vec![
                 format!("  pine        {}", crate::VERSION),
-                format!("  platform    {} / {}", std::env::consts::OS, std::env::consts::ARCH),
-                format!("  TERM        {}", std::env::var("TERM").unwrap_or_else(|_| "(unset)".into())),
+                format!(
+                    "  platform    {} / {}",
+                    std::env::consts::OS,
+                    std::env::consts::ARCH
+                ),
+                format!(
+                    "  TERM        {}",
+                    std::env::var("TERM").unwrap_or_else(|_| "(unset)".into())
+                ),
                 format!("  model       {}", agent.cfg.model),
                 format!("  baseUrl     {}", agent.cfg.base_url),
-                format!("  apiKey      {}", if agent.cfg.api_key.is_empty() { "none" } else { "set" }),
+                format!(
+                    "  apiKey      {}",
+                    if agent.cfg.api_key.is_empty() {
+                        "none"
+                    } else {
+                        "set"
+                    }
+                ),
                 format!("  theme       {}", agent.cfg.theme),
                 format!("  edits       {}", agent.cfg.permissions.edit),
                 format!("  shell       {}", agent.cfg.permissions.bash),
-                format!("  fallbacks   {}", if agent.cfg.fallbacks.is_empty() { "(none)".into() } else { agent.cfg.fallbacks.join(", ") }),
-                format!("  formatter   {}", if agent.cfg.format_command.is_empty() { "(none)".into() } else { agent.cfg.format_command.clone() }),
+                format!(
+                    "  fallbacks   {}",
+                    if agent.cfg.fallbacks.is_empty() {
+                        "(none)".into()
+                    } else {
+                        agent.cfg.fallbacks.join(", ")
+                    }
+                ),
+                format!(
+                    "  formatter   {}",
+                    if agent.cfg.format_command.is_empty() {
+                        "(none)".into()
+                    } else {
+                        agent.cfg.format_command.clone()
+                    }
+                ),
                 format!("  sessions    {}", sessions::list().len()),
                 format!("  cwd         {}", agent.cwd.display()),
                 format!("  mcp.json    {}", crate::mcp::config_path().display()),
@@ -1687,19 +2085,34 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
         }
         "details" => {
             ui.expanded = !ui.expanded;
-            ui.push(Kind::Info, &format!("tool details: {}", if ui.expanded { "expanded" } else { "collapsed" }));
+            ui.push(
+                Kind::Info,
+                &format!(
+                    "tool details: {}",
+                    if ui.expanded { "expanded" } else { "collapsed" }
+                ),
+            );
         }
         "editor" => {
-            ui.push(Kind::Info, "pine edits files with its own tools — no external $EDITOR integration.");
+            ui.push(
+                Kind::Info,
+                "pine edits files with its own tools — no external $EDITOR integration.",
+            );
         }
         "abort" => {
             ui.push(Kind::Info, "No request is running.");
         }
         "redo" => {
-            ui.push(Kind::Info, "Redo isn't tracked — pine backs up each edit, /undo restores the last ones.");
+            ui.push(
+                Kind::Info,
+                "Redo isn't tracked — pine backs up each edit, /undo restores the last ones.",
+            );
         }
         "bug" => {
-            ui.push(Kind::Info, "Report a bug: https://github.com/SirYehuda/pine/issues");
+            ui.push(
+                Kind::Info,
+                "Report a bug: https://github.com/SirYehuda/pine/issues",
+            );
         }
         "logout" => {
             agent.cfg.api_key.clear();
@@ -1716,36 +2129,76 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 .sum();
             ui.push(Kind::Info, &format!("messages  {}", agent.messages.len()));
             ui.push(Kind::Info, &format!("chars     {chars}"));
-            ui.push(Kind::Info, &format!("tokens    {} in / {} out (this session)", agent.usage.0, agent.usage.1));
+            ui.push(
+                Kind::Info,
+                &format!(
+                    "tokens    {} in / {} out (this session)",
+                    agent.usage.0, agent.usage.1
+                ),
+            );
         }
         "cost" => {
             ui.push(Kind::Info, &format!("tokens in   {}", agent.usage.0));
             ui.push(Kind::Info, &format!("tokens out  {}", agent.usage.1));
-            ui.push(Kind::Info, "Your provider bills the account directly — see its dashboard for cost.");
+            ui.push(
+                Kind::Info,
+                "Your provider bills the account directly — see its dashboard for cost.",
+            );
         }
         "hooks" => {
-            ui.push(Kind::Info, &format!("formatter hook  {}", if agent.cfg.format_command.is_empty() { "(none)".to_string() } else { agent.cfg.format_command.clone() }));
-            ui.push(Kind::Info, "Set it in Settings or with \"formatCommand\" in ~/.pine/config.json");
+            ui.push(
+                Kind::Info,
+                &format!(
+                    "formatter hook  {}",
+                    if agent.cfg.format_command.is_empty() {
+                        "(none)".to_string()
+                    } else {
+                        agent.cfg.format_command.clone()
+                    }
+                ),
+            );
+            ui.push(
+                Kind::Info,
+                "Set it in Settings or with \"formatCommand\" in ~/.pine/config.json",
+            );
         }
         "pr-comments" => {
-            ui.push(Kind::Info, "PR comments need the GitHub CLI (gh) — this build doesn't call it.");
+            ui.push(
+                Kind::Info,
+                "PR comments need the GitHub CLI (gh) — this build doesn't call it.",
+            );
         }
         "release-notes" => {
-            ui.push(Kind::Info, &format!("pine {} — https://github.com/SirYehuda/pine/releases", crate::VERSION));
+            ui.push(
+                Kind::Info,
+                &format!(
+                    "pine {} — https://github.com/SirYehuda/pine/releases",
+                    crate::VERSION
+                ),
+            );
         }
         "review" => {
             let prompt = "Review the current changes in this repository: run git diff if useful, list bugs, risky code and missing tests, then suggest concrete fixes. Do not modify files.";
             return SlashOutcome::Run(prompt.to_string());
         }
         "terminal-setup" => {
-            ui.push(Kind::Info, "pine works in any xterm-256color terminal, tmux and SSH.");
-            ui.push(Kind::Info, "If arrow keys look wrong, run: export TERM=xterm-256color");
+            ui.push(
+                Kind::Info,
+                "pine works in any xterm-256color terminal, tmux and SSH.",
+            );
+            ui.push(
+                Kind::Info,
+                "If arrow keys look wrong, run: export TERM=xterm-256color",
+            );
         }
         "todos" => {
             ui.push(Kind::Info, "No task list is open in this session.");
         }
         "vim" => {
-            ui.push(Kind::Info, "vim keybindings are not implemented — pine uses its own editing keys.");
+            ui.push(
+                Kind::Info,
+                "vim keybindings are not implemented — pine uses its own editing keys.",
+            );
         }
         "stats" => {
             let lines = vec![
@@ -1754,13 +2207,27 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 format!("  cwd        {}", agent.cwd.display()),
                 format!("  baseUrl    {}", agent.cfg.base_url),
                 format!("  messages   {}", agent.messages.len()),
-                format!("  turns      {}", agent.messages.iter().filter(|m| m["role"] == "user").count()),
+                format!(
+                    "  turns      {}",
+                    agent
+                        .messages
+                        .iter()
+                        .filter(|m| m["role"] == "user")
+                        .count()
+                ),
                 format!("  tokens     {} in / {} out", agent.usage.0, agent.usage.1),
                 format!("  edits      {}", agent.cfg.permissions.edit),
                 format!("  shell      {}", agent.cfg.permissions.bash),
                 format!("  theme      {}", agent.cfg.theme),
                 format!("  sessions   {}", sessions::list().len()),
-                format!("  fallbacks  {}", if agent.cfg.fallbacks.is_empty() { "(none)".into() } else { agent.cfg.fallbacks.join(", ") }),
+                format!(
+                    "  fallbacks  {}",
+                    if agent.cfg.fallbacks.is_empty() {
+                        "(none)".into()
+                    } else {
+                        agent.cfg.fallbacks.join(", ")
+                    }
+                ),
             ];
             open_text(ui, "Usage statistics", lines);
         }
@@ -1772,7 +2239,10 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                     let prompt = body.replace("$ARGUMENTS", &args);
                     return SlashOutcome::Run(prompt);
                 }
-                None => ui.push(Kind::Info, &format!("Unknown command: /{other} — try /help")),
+                None => ui.push(
+                    Kind::Info,
+                    &format!("Unknown command: /{other} — try /help"),
+                ),
             }
         }
     }

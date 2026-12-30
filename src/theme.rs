@@ -12,12 +12,60 @@ pub struct Theme {
 }
 
 pub const THEMES: &[Theme] = &[
-    Theme { name: "default", fg: 250, bg: 16, accent: 51, assistant: 141, warn: 220, err: 196 },
-    Theme { name: "tokyo", fg: 250, bg: 16, accent: 111, assistant: 141, warn: 179, err: 203 },
-    Theme { name: "gruvbox", fg: 250, bg: 16, accent: 109, assistant: 175, warn: 214, err: 167 },
-    Theme { name: "solarized", fg: 250, bg: 16, accent: 37, assistant: 104, warn: 136, err: 166 },
-    Theme { name: "matrix", fg: 151, bg: 16, accent: 115, assistant: 157, warn: 186, err: 209 },
-    Theme { name: "mono", fg: 250, bg: 16, accent: 252, assistant: 255, warn: 250, err: 255 },
+    Theme {
+        name: "default",
+        fg: 250,
+        bg: 16,
+        accent: 51,
+        assistant: 141,
+        warn: 220,
+        err: 196,
+    },
+    Theme {
+        name: "tokyo",
+        fg: 250,
+        bg: 16,
+        accent: 111,
+        assistant: 141,
+        warn: 179,
+        err: 203,
+    },
+    Theme {
+        name: "gruvbox",
+        fg: 250,
+        bg: 16,
+        accent: 109,
+        assistant: 175,
+        warn: 214,
+        err: 167,
+    },
+    Theme {
+        name: "solarized",
+        fg: 250,
+        bg: 16,
+        accent: 37,
+        assistant: 104,
+        warn: 136,
+        err: 166,
+    },
+    Theme {
+        name: "matrix",
+        fg: 151,
+        bg: 16,
+        accent: 115,
+        assistant: 157,
+        warn: 186,
+        err: 209,
+    },
+    Theme {
+        name: "mono",
+        fg: 250,
+        bg: 16,
+        accent: 252,
+        assistant: 255,
+        warn: 250,
+        err: 255,
+    },
 ];
 
 pub fn get(name: &str) -> Theme {

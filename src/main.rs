@@ -125,16 +125,43 @@ fn parse_args() -> Option<Args> {
 fn doctor(cfg: &Config, cwd: &PathBuf) {
     let rows: Vec<(&str, String)> = vec![
         ("pine", VERSION.to_string()),
-        ("platform", format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH)),
-        ("TERM", std::env::var("TERM").unwrap_or_else(|_| "(unset)".into())),
+        (
+            "platform",
+            format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH),
+        ),
+        (
+            "TERM",
+            std::env::var("TERM").unwrap_or_else(|_| "(unset)".into()),
+        ),
         ("model", cfg.model.clone()),
         ("baseUrl", cfg.base_url.clone()),
-        ("apiKey", if cfg.api_key.is_empty() { "none".into() } else { "set".into() }),
+        (
+            "apiKey",
+            if cfg.api_key.is_empty() {
+                "none".into()
+            } else {
+                "set".into()
+            },
+        ),
         ("theme", cfg.theme.clone()),
         ("edits", cfg.permissions.edit.clone()),
         ("shell", cfg.permissions.bash.clone()),
-        ("fallbacks", if cfg.fallbacks.is_empty() { "(none)".into() } else { cfg.fallbacks.join(", ") }),
-        ("format", if cfg.format_command.is_empty() { "(none)".into() } else { cfg.format_command.clone() }),
+        (
+            "fallbacks",
+            if cfg.fallbacks.is_empty() {
+                "(none)".into()
+            } else {
+                cfg.fallbacks.join(", ")
+            },
+        ),
+        (
+            "format",
+            if cfg.format_command.is_empty() {
+                "(none)".into()
+            } else {
+                cfg.format_command.clone()
+            },
+        ),
         ("sessions", sessions::list().len().to_string()),
         ("cwd", cwd.display().to_string()),
         ("mcp.json", mcp::config_path().display().to_string()),
@@ -204,7 +231,13 @@ fn main() {
             }
         };
         let mut on_result = |_r: &str| {};
-        match agent.run(prompt, &mut on_delta, &mut on_tool, &mut on_result, &mut ask) {
+        match agent.run(
+            prompt,
+            &mut on_delta,
+            &mut on_tool,
+            &mut on_result,
+            &mut ask,
+        ) {
             Ok(text) => {
                 if quiet {
                     println!("{text}");
@@ -259,7 +292,10 @@ fn plain_repl(agent: &mut Agent) {
                 }
                 "mode" => {
                     if arg.is_empty() {
-                        println!("Modes: code, architect, ask, debug (current: {})", agent.mode);
+                        println!(
+                            "Modes: code, architect, ask, debug (current: {})",
+                            agent.mode
+                        );
                     } else if agent.set_mode(arg) {
                         println!("Mode: {arg}");
                     } else {

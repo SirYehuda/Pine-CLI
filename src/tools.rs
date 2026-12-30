@@ -16,20 +16,42 @@ fn def(name: &str, desc: &str, params: Value, required: &[&str]) -> Value {
 
 pub fn definitions() -> Value {
     json!([
-        def("list_files", "List files in the project directory tree.",
-            json!({ "path": { "type": "string" }, "depth": { "type": "integer" } }), &[]),
-        def("read_file", "Read a text file with line numbers.",
+        def(
+            "list_files",
+            "List files in the project directory tree.",
+            json!({ "path": { "type": "string" }, "depth": { "type": "integer" } }),
+            &[]
+        ),
+        def(
+            "read_file",
+            "Read a text file with line numbers.",
             json!({ "path": { "type": "string" }, "offset": { "type": "integer" }, "limit": { "type": "integer" } }),
-            &["path"]),
-        def("write_file", "Create or overwrite a file with the given content.",
-            json!({ "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
-        def("edit_file", "Replace an exact text block in a file.",
+            &["path"]
+        ),
+        def(
+            "write_file",
+            "Create or overwrite a file with the given content.",
+            json!({ "path": { "type": "string" }, "content": { "type": "string" } }),
+            &["path", "content"]
+        ),
+        def(
+            "edit_file",
+            "Replace an exact text block in a file.",
             json!({ "path": { "type": "string" }, "old_text": { "type": "string" }, "new_text": { "type": "string" } }),
-            &["path", "old_text", "new_text"]),
-        def("search_files", "Search file contents for a text or regex pattern.",
-            json!({ "pattern": { "type": "string" }, "path": { "type": "string" } }), &["pattern"]),
-        def("run_command", "Run a shell command in the project directory and return its output.",
-            json!({ "command": { "type": "string" } }), &["command"])
+            &["path", "old_text", "new_text"]
+        ),
+        def(
+            "search_files",
+            "Search file contents for a text or regex pattern.",
+            json!({ "pattern": { "type": "string" }, "path": { "type": "string" } }),
+            &["pattern"]
+        ),
+        def(
+            "run_command",
+            "Run a shell command in the project directory and return its output.",
+            json!({ "command": { "type": "string" } }),
+            &["command"]
+        )
     ])
 }
 
@@ -93,7 +115,12 @@ fn walk(dir: &Path, level: usize, depth: usize, prefix: &str, out: &mut Vec<Stri
             continue;
         }
         let is_dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
-        out.push(format!("{}{}{}", prefix, name, if is_dir { "/" } else { "" }));
+        out.push(format!(
+            "{}{}{}",
+            prefix,
+            name,
+            if is_dir { "/" } else { "" }
+        ));
         if is_dir && level < depth {
             walk(&e.path(), level + 1, depth, &format!("{}  ", prefix), out);
         }
@@ -114,10 +141,17 @@ pub fn list_files(root: &Path, limit: usize) -> Vec<String> {
                 return;
             }
             let name = e.file_name().to_string_lossy().to_string();
-            if matches!(name.as_str(), ".git" | "node_modules" | "target" | "dist" | "build" | ".pine") {
+            if matches!(
+                name.as_str(),
+                ".git" | "node_modules" | "target" | "dist" | "build" | ".pine"
+            ) {
                 continue;
             }
-            let rel = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
+            let rel = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
             if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
                 walk(&e.path(), &rel, out, limit);
             } else {
@@ -137,7 +171,11 @@ fn run_formatter(cmd: &str, root: &Path, file: &Path) {
     }
     let quoted = format!("{}", file.display());
     let full = cmd.replace("{file}", &quoted);
-    let _ = Command::new("sh").arg("-c").arg(full).current_dir(root).output();
+    let _ = Command::new("sh")
+        .arg("-c")
+        .arg(full)
+        .current_dir(root)
+        .output();
 }
 
 /// Execute a tool. `ask` is called for mutating tools; returns its answer.
@@ -177,7 +215,11 @@ pub fn run(
             let depth = args["depth"].as_u64().unwrap_or(2).clamp(1, 4) as usize;
             let mut out = Vec::new();
             walk(&dir, 1, depth, "", &mut out);
-            if out.is_empty() { "(empty)".into() } else { out.join("\n") }
+            if out.is_empty() {
+                "(empty)".into()
+            } else {
+                out.join("\n")
+            }
         }
         "read_file" => {
             let file = resolve(root, &s("path"));
@@ -205,7 +247,14 @@ pub fn run(
                 return "Error: path is outside the project directory".into();
             }
             let content = s("content");
-            if !auto_approve && !perms.allows(category) && !ask(&format!("Write {} ({} chars)?", file.display(), content.len())) {
+            if !auto_approve
+                && !perms.allows(category)
+                && !ask(&format!(
+                    "Write {} ({} chars)?",
+                    file.display(),
+                    content.len()
+                ))
+            {
                 return "Skipped by user".into();
             }
             backup(root, &file);
@@ -227,7 +276,10 @@ pub fn run(
             }
             let old = s("old_text");
             let new = s("new_text");
-            if !auto_approve && !perms.allows(category) && !ask(&format!("Edit {}?", file.display())) {
+            if !auto_approve
+                && !perms.allows(category)
+                && !ask(&format!("Edit {}?", file.display()))
+            {
                 return "Skipped by user".into();
             }
             backup(root, &file);
@@ -271,7 +323,12 @@ pub fn run(
                     } else if let Ok(text) = fs::read_to_string(e.path()) {
                         for (i, line) in text.lines().enumerate() {
                             if line.contains(pat) {
-                                hits.push(format!("{}:{}: {}", e.path().display(), i + 1, line.trim()));
+                                hits.push(format!(
+                                    "{}:{}: {}",
+                                    e.path().display(),
+                                    i + 1,
+                                    line.trim()
+                                ));
                                 if hits.len() > 200 {
                                     return;
                                 }
@@ -281,14 +338,23 @@ pub fn run(
                 }
             }
             scan(&dir, &pat, &mut hits);
-            if hits.is_empty() { "(no matches)".into() } else { hits.join("\n") }
+            if hits.is_empty() {
+                "(no matches)".into()
+            } else {
+                hits.join("\n")
+            }
         }
         "run_command" => {
             let cmd = s("command");
             if !auto_approve && !perms.allows(category) && !ask(&format!("Run: {cmd}")) {
                 return "Skipped by user".into();
             }
-            match Command::new("sh").arg("-c").arg(&cmd).current_dir(root).output() {
+            match Command::new("sh")
+                .arg("-c")
+                .arg(&cmd)
+                .current_dir(root)
+                .output()
+            {
                 Ok(out) => {
                     let mut text = String::from_utf8_lossy(&out.stdout).to_string();
                     let err = String::from_utf8_lossy(&out.stderr);
@@ -331,9 +397,27 @@ mod tests {
         let root = tmp("rw");
         let mut ask = |_: &str| true;
         let perms = crate::config::Permissions::default();
-        let w = run("write_file", &json!({"path":"a.txt","content":"hello\nworld"}), &root, false, true, &perms, &mut ask, "");
+        let w = run(
+            "write_file",
+            &json!({"path":"a.txt","content":"hello\nworld"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(w.starts_with("Wrote"));
-        let r = run("read_file", &json!({"path":"a.txt"}), &root, false, true, &perms, &mut ask, "");
+        let r = run(
+            "read_file",
+            &json!({"path":"a.txt"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(r.contains("1: hello"));
         assert!(r.contains("2: world"));
     }
@@ -343,7 +427,16 @@ mod tests {
         let root = tmp("ro");
         let mut ask = |_: &str| true;
         let perms = crate::config::Permissions::default();
-        let out = run("write_file", &json!({"path":"x.txt","content":"x"}), &root, true, true, &perms, &mut ask, "");
+        let out = run(
+            "write_file",
+            &json!({"path":"x.txt","content":"x"}),
+            &root,
+            true,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(out.contains("read-only"));
     }
 
@@ -353,7 +446,16 @@ mod tests {
         let mut ask = |_: &str| true;
         let mut perms = crate::config::Permissions::default();
         perms.bash = "deny".into();
-        let out = run("run_command", &json!({"command":"echo hi"}), &root, false, true, &perms, &mut ask, "");
+        let out = run(
+            "run_command",
+            &json!({"command":"echo hi"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(out.contains("denied"));
     }
 
@@ -362,8 +464,26 @@ mod tests {
         let root = tmp("edit");
         let mut ask = |_: &str| true;
         let perms = crate::config::Permissions::default();
-        run("write_file", &json!({"path":"b.txt","content":"a b a"}), &root, false, true, &perms, &mut ask, "");
-        let out = run("edit_file", &json!({"path":"b.txt","old_text":"b","new_text":"B"}), &root, false, true, &perms, &mut ask, "");
+        run(
+            "write_file",
+            &json!({"path":"b.txt","content":"a b a"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
+        let out = run(
+            "edit_file",
+            &json!({"path":"b.txt","old_text":"b","new_text":"B"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(out.starts_with("Edited"));
         assert_eq!(fs::read_to_string(root.join("b.txt")).unwrap(), "a B a");
     }
@@ -373,7 +493,16 @@ mod tests {
         let root = tmp("escape");
         let mut ask = |_: &str| true;
         let perms = crate::config::Permissions::default();
-        let out = run("read_file", &json!({"path":"../../etc/passwd"}), &root, false, true, &perms, &mut ask, "");
+        let out = run(
+            "read_file",
+            &json!({"path":"../../etc/passwd"}),
+            &root,
+            false,
+            true,
+            &perms,
+            &mut ask,
+            "",
+        );
         assert!(out.contains("outside"));
     }
 }

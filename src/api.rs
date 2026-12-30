@@ -6,9 +6,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Set to true by the UI to abort the request that is currently streaming.
 pub static ABORT: AtomicBool = AtomicBool::new(false);
 
-pub fn request_abort() { ABORT.store(true, Ordering::Relaxed); }
-pub fn clear_abort() { ABORT.store(false, Ordering::Relaxed); }
-pub fn aborted() -> bool { ABORT.load(Ordering::Relaxed) }
+pub fn request_abort() {
+    ABORT.store(true, Ordering::Relaxed);
+}
+pub fn clear_abort() {
+    ABORT.store(false, Ordering::Relaxed);
+}
+pub fn aborted() -> bool {
+    ABORT.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Debug)]
 pub struct ToolCall {
@@ -31,7 +37,11 @@ fn auth(mut req: ureq::Request, cfg: &Config) -> ureq::Request {
 }
 
 fn endpoint(cfg: &Config, path: &str) -> String {
-    format!("{}/{}", cfg.base_url.trim_end_matches('/'), path.trim_start_matches('/'))
+    format!(
+        "{}/{}",
+        cfg.base_url.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
 }
 
 /// GET /models -> (id, provider)
@@ -41,7 +51,11 @@ pub fn list_models(cfg: &Config) -> Result<Vec<(String, String)>, String> {
         Ok(r) => r,
         Err(ureq::Error::Status(code, r)) => {
             let body = r.into_string().unwrap_or_default();
-            return Err(format!("HTTP {}: {}", code, body.chars().take(300).collect::<String>()));
+            return Err(format!(
+                "HTTP {}: {}",
+                code,
+                body.chars().take(300).collect::<String>()
+            ));
         }
         Err(e) => return Err(format!("request failed: {e}")),
     };
@@ -136,8 +150,14 @@ pub fn chat_stream(
         };
         if v.get("usage").map(|u| !u.is_null()).unwrap_or(false) {
             let u = &v["usage"];
-            let p = u["prompt_tokens"].as_u64().or_else(|| u["input_tokens"].as_u64()).unwrap_or(0);
-            let c = u["completion_tokens"].as_u64().or_else(|| u["output_tokens"].as_u64()).unwrap_or(0);
+            let p = u["prompt_tokens"]
+                .as_u64()
+                .or_else(|| u["input_tokens"].as_u64())
+                .unwrap_or(0);
+            let c = u["completion_tokens"]
+                .as_u64()
+                .or_else(|| u["output_tokens"].as_u64())
+                .unwrap_or(0);
             usage = Some((p, c));
         }
         let delta = &v["choices"][0]["delta"];
@@ -171,5 +191,9 @@ pub fn chat_stream(
         }
     }
 
-    Ok(ChatResult { content, tool_calls, usage })
+    Ok(ChatResult {
+        content,
+        tool_calls,
+        usage,
+    })
 }

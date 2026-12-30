@@ -69,7 +69,8 @@ impl Agent {
     }
 
     pub fn clear(&mut self) {
-        self.messages = vec![json!({ "role": "system", "content": system_prompt(&self.cwd, &self.mode) })];
+        self.messages =
+            vec![json!({ "role": "system", "content": system_prompt(&self.cwd, &self.mode) })];
     }
 
     pub fn set_mode(&mut self, mode: &str) -> bool {
@@ -91,7 +92,8 @@ impl Agent {
         on_tool_result: &mut dyn FnMut(&str),
         ask: &mut dyn FnMut(&str) -> bool,
     ) -> Result<String, String> {
-        self.messages.push(json!({ "role": "user", "content": user_text }));
+        self.messages
+            .push(json!({ "role": "user", "content": user_text }));
         let mut defs = tools::definitions();
         if let Some(m) = &self.mcp {
             let extra = m.definitions();
@@ -162,7 +164,11 @@ impl Agent {
                 let summary = if call.name == "run_command" {
                     args["command"].as_str().unwrap_or("").to_string()
                 } else {
-                    args["path"].as_str().or_else(|| args["pattern"].as_str()).unwrap_or("").to_string()
+                    args["path"]
+                        .as_str()
+                        .or_else(|| args["pattern"].as_str())
+                        .unwrap_or("")
+                        .to_string()
                 };
                 on_tool(&call.name, &summary);
 
