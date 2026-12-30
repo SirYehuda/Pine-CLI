@@ -748,7 +748,8 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
         ui.draw(w as usize, h as usize);
 
         if event::poll(Duration::from_millis(50))? {
-            if let Event::Mouse(m) = event::read()? {
+            let ev = event::read()?;
+            if let Event::Mouse(m) = &ev {
                 match m.kind {
                     crossterm::event::MouseEventKind::ScrollUp => ui.scroll = (ui.scroll + 3).min(500),
                     crossterm::event::MouseEventKind::ScrollDown => ui.scroll = ui.scroll.saturating_sub(3),
@@ -758,7 +759,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
             }
             if let Event::Key(KeyEvent {
                 code, modifiers, ..
-            }) = event::read()?
+            }) = ev
             {
                 // approval prompt takes priority
                 if let Some((_, respond)) = ui.pending_ask.take() {
