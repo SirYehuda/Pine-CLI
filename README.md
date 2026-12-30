@@ -77,6 +77,7 @@ attached to every [release](https://github.com/SirYehuda/pine/releases).
 - **Project rules** — `.pinerules` in the project root is added to the prompt
 - **Tools** — list/read/write/edit files, search, run shell commands
 - **MCP** — stdio servers from `~/.pine/mcp.json`, tools exposed as `mcp__server__tool`
+- **pine-mcp** — the same tools as an MCP server for other clients: [SirYehuda/pine-mcp](https://github.com/SirYehuda/pine-mcp) (`claude mcp add pine -- npx -y pine-mcp`)
 - **Undo** — every write/edit is backed up; `/undo` restores, `/diff` shows the change
 - **Providers** — `/connect` opens a picker of 66 OpenAI-compatible endpoints
 - **Sessions** — auto-saved, reloadable, exportable with `/share`
