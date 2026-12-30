@@ -129,6 +129,8 @@ struct Prompt {
 const HINTS: &str =
     " /help · Ctrl+P palette · Ctrl+T details · PgUp/PgDn scroll · Enter send · Ctrl+C quit";
 
+fn c_dim(x: &str) -> String { format!("\x1b[2m{x}\x1b[0m") }
+
 fn vlen(s: &str) -> usize {
     let mut n = 0;
     let mut chars = s.chars().peekable();
@@ -216,6 +218,7 @@ struct Ui {
     pending_ask: Option<(String, Sender<bool>)>,
     theme: Theme,
     model: String,
+    mode: String,
     last_prompt: String,
     usage: (u64, u64),
     completion: Option<Vec<String>>,
@@ -226,13 +229,9 @@ struct Ui {
 }
 
 impl Ui {
-    fn new(theme_name: &str, model: &str) -> Self {
+    fn new(theme_name: &str, model: &str, mode: &str) -> Self {
         Ui {
-            items: vec![Item {
-                kind: Kind::Info,
-                text: "pine (rust) ready — /help for commands, Ctrl+P for the palette".into(),
-                extra: String::new(),
-            }],
+            items: Vec::new(),
             input: String::new(),
             cursor: 0,
             history: Vec::new(),
@@ -245,6 +244,7 @@ impl Ui {
             pending_ask: None,
             theme: theme::get(theme_name),
             model: model.to_string(),
+            mode: mode.to_string(),
             last_prompt: String::new(),
             usage: (0, 0),
             completion: None,
@@ -384,13 +384,26 @@ impl Ui {
     }
 
     fn draw(&mut self, term_w: usize, term_h: usize) {
-        let w = term_w.max(20);
-        let h = term_h.max(6);
-        let mut out = String::new();
-        out.push_str("\x1b[0m");
-        out.push_str(&self.theme.fg_code());
+        let w = term_w.max(24);
+        let h = term_h.max(8);
+        let sb = if w >= 76 { 26 } else { 0 };
+        let mw = if sb > 0 { w - sb - 1 } else { w };
 
-        let title_left = format!(" pine {} ", crate::VERSION);
+        // ---- sidebar: session list -------------------------------------------
+        let mut side: Vec<String> = vec![String::new(); h];
+        if sb > 0 {
+            side[0] = format!(" {} {} ", "❋", if self.busy { "working…" } else { "pine" });
+            side[1] = format!(" v{}", crate::VERSION);
+            for (i, s) in sessions::list().iter().take(h.saturating_sub(6)).enumerate() {
+                let title: String = s.title.chars().take(sb.saturating_sub(3)).collect();
+                side[i + 3] = format!("  {title}");
+            }
+            side[h - 2] = "  + New session".into();
+            side[h - 1] = format!("  {} sessions", sessions::list().len());
+        }
+
+        // ---- main pane -------------------------------------------------------
+        let mut main: Vec<String> = vec![String::new(); h];
         let state = if self.busy { "working…" } else { "ready" };
         let usage = if self.usage.0 + self.usage.1 > 0 {
             format!(" · {}↑ {}↓", self.usage.0, self.usage.1)
@@ -398,13 +411,12 @@ impl Ui {
             String::new()
         };
         let right = format!("{}{} · {} ", self.model, usage, state);
-        let gap = w.saturating_sub(vlen(&title_left) + vlen(&right)).max(1);
-        let header = format!("\x1b[7m{}", fit(&format!("{title_left}{}{right}", " ".repeat(gap)), w));
-        out.push_str(&format!("\x1b[1;1H{header}\x1b[0m"));
-        out.push_str(&self.theme.fg_code());
+        let left = format!(" {} ", self.mode);
+        let gap = mw.saturating_sub(vlen(&left) + vlen(&right)).max(1);
+        main[0] = format!("\x1b[7m{}", fit(&format!("{left}{}{right}", " ".repeat(gap)), mw));
 
-        let body = self.body_lines(w);
-        let transcript_h = h.saturating_sub(3).max(1);
+        let body = self.body_lines(mw);
+        let transcript_h = h.saturating_sub(5).max(1);
         let max_scroll = body.len().saturating_sub(transcript_h);
         if self.scroll > max_scroll {
             self.scroll = max_scroll;
@@ -413,16 +425,26 @@ impl Ui {
         let start = end.saturating_sub(transcript_h);
         let view: Vec<String> = body[start..end].to_vec();
 
-        for (i, line) in view.iter().enumerate() {
-            out.push_str(&format!("\x1b[{};1H{}", i + 2, fit(line, w)));
-        }
-        for i in view.len()..transcript_h {
-            out.push_str(&format!("\x1b[{};1H{}", i + 2, " ".repeat(w)));
+        if body.is_empty() {
+            // home: block logo + hint, centred
+            let logo = ["█▀█ █ █▄░█ █▀▀", "█▀▀ █ █░▀█ ██▄"];
+            let top = (transcript_h / 2).saturating_sub(2);
+            for (i, line) in logo.iter().enumerate() {
+                let pad = (mw.saturating_sub(vlen(line))) / 2;
+                main[1 + top + i] = format!("{}{line}", " ".repeat(pad));
+            }
+            let hint = "type a task, or /help for commands";
+            let pad = (mw.saturating_sub(hint.len())) / 2;
+            main[1 + top + 3] = format!("{}{}", " ".repeat(pad), c_dim(hint));
+        } else {
+            for (i, line) in view.iter().enumerate() {
+                main[1 + i] = fit(line, mw);
+            }
         }
 
-        // input line
-        let y_in = transcript_h + 2;
-        let inner = w.saturating_sub(4);
+        // input box
+        let y_in = h - 3;
+        let inner = mw.saturating_sub(4);
         let shown_src: String = match &self.prompt {
             Some(p) => p.value.clone(),
             None => self.input.clone(),
@@ -433,113 +455,159 @@ impl Ui {
             shown_src
         };
         let filled = format!("{}{}", shown, " ".repeat(inner.saturating_sub(vlen(&shown))));
-        out.push_str(&format!(
-            "\x1b[{};1H\x1b[2m│\x1b[0m{} › \x1b[0m{}\x1b[2m│\x1b[0m",
-            y_in,
+        main[y_in - 1] = format!("\x1b[2m{}\x1b[0m", fit(&format!("╭{}╮", "─".repeat(mw.saturating_sub(2))), mw));
+        main[y_in] = format!(
+            "\x1b[2m│\x1b[0m{} › \x1b[0m{}\x1b[2m│\x1b[0m",
             self.theme.accent_code(),
             filled
-        ));
-
-        if let Some(items) = &self.completion {
-            let max = items.len().min(6);
-            let start = self.completion_idx.saturating_sub(2).min(items.len().saturating_sub(max));
-            for i in 0..max {
-                let idx = start + i;
-                if idx >= items.len() {
-                    break;
-                }
-                let text = format!("  {} {}", if idx == self.completion_idx { "▸" } else { " " }, items[idx]);
-                let y = y_in.saturating_sub(max - i);
-                let line = if idx == self.completion_idx {
-                    format!("\x1b[7m{}\x1b[0m", fit(&text, w))
-                } else {
-                    format!("\x1b[2m{}\x1b[0m", fit(&text, w))
-                };
-                out.push_str(&format!("\x1b[{y};1H{line}"));
-            }
-        }
+        );
+        main[y_in + 1] = format!("\x1b[2m{}\x1b[0m", fit(&format!("╰{}╯", "─".repeat(mw.saturating_sub(2))), mw));
 
         // footer
-        let y_foot = transcript_h + 3;
-        let footer = if let Some(p) = &self.prompt {
+        let foot = if let Some(p) = &self.prompt {
             format!(" {}", p.question)
         } else if let Some((q, _)) = &self.pending_ask {
             format!(" {q} [y/N]")
         } else if !self.status.is_empty() {
-            self.status.clone()
+            format!(" {}", self.status)
         } else if let Some(d) = &self.dlg {
             let extra = if d.kind == DlgKind::Models {
                 format!("{}{}", if d.free_only { " · free only" } else { "" }, if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) })
             } else if d.query.is_empty() { String::new() } else { format!(" · ‘{}’", d.query) };
-            format!(" {}{} — ↑↓ choose · enter select · esc close", d.title, extra)
+            format!(" {}{} — ↑↓ · enter · esc", d.title, extra)
         } else {
             HINTS.to_string()
         };
-        let footer_line = if self.pending_ask.is_some() {
-            format!("{}{}\x1b[0m", self.theme.warn_code(), fit(&footer, w))
+        main[h - 1] = if self.pending_ask.is_some() || self.prompt.is_some() {
+            format!("{}{}\x1b[0m", self.theme.warn_code(), fit(&foot, mw))
         } else {
-            format!("\x1b[2m{}\x1b[0m", fit(&footer, w))
+            format!("\x1b[2m{}\x1b[0m", fit(&foot, mw))
         };
-        out.push_str(&format!("\x1b[{};1H{}", y_foot, footer_line));
 
-        // dialog overlay
+        // ---- dialog overlay (floating box inside the main pane) --------------
         if let Some(d) = &self.dlg {
             if d.kind == DlgKind::Text {
                 let max_rows = h.saturating_sub(4).max(3);
-                let start = d.scroll.min(d.text.len().saturating_sub(max_rows));
-                for i in 0..max_rows.min(d.text.len().saturating_sub(start)) {
-                    let line = &d.text[start + i];
-                    out.push_str(&format!("\x1b[{};1H{}\x1b[0m{}", 2 + i, self.theme.fg_code(), fit(line, w)));
+                let s0 = d.scroll.min(d.text.len().saturating_sub(max_rows));
+                for i in 0..max_rows.min(d.text.len().saturating_sub(s0)) {
+                    main[1 + i] = fit(&d.text[s0 + i], mw);
                 }
-                // title + footer
-                out.push_str(&format!("\x1b[1;1H\x1b[7m{}\x1b[0m{}", fit(&format!(" {} ", d.title), w), self.theme.fg_code()));
-                out.push_str(&format!("\x1b[{};1H\x1b[2m{}\x1b[0m", h, fit(" ↑↓ scroll · esc close", w)));
-                self.emit(&out);
-                return;
-            }
-            let items = d.visible();
-            let max = items.len().min(h.saturating_sub(9).max(3));
-            let start = d.idx.saturating_sub(2).min(items.len().saturating_sub(max));
-            for i in 0..max {
-                let idx = start + i;
-                if idx >= items.len() {
-                    break;
+                main[0] = format!("\x1b[7m{}\x1b[0m", fit(&format!(" {} ", d.title), mw));
+            } else {
+                let items = d.visible();
+                let max = items.len().min(h.saturating_sub(8).max(3));
+                let bw = mw.saturating_sub(4).min(60).max(24);
+                let bx = (mw - bw) / 2;
+                let bh = max + 3;
+                let by = (h.saturating_sub(bh)) / 2;
+                let s0 = d.idx.saturating_sub(1).min(items.len().saturating_sub(max));
+                let mut rows: Vec<String> = Vec::new();
+                let head = if d.query.is_empty() { d.title.clone() } else { d.query.clone() };
+                let inner = bw - 2;
+                let leftpart = format!(" {} ", head);
+                let gap = inner.saturating_sub(vlen(&leftpart) + 4).max(1);
+                rows.push(format!(" {}{}\x1b[2mesc \x1b[0m", leftpart, " ".repeat(gap)));
+                for i in 0..max {
+                    let idx = s0 + i;
+                    if idx >= items.len() {
+                        break;
+                    }
+                    let (label, hint) = &items[idx];
+                    if is_header(label) {
+                        rows.push(format!("\x1b[2m{}\x1b[0m", fit(&format!(" {}", label.trim_start_matches("== ")), bw - 2)));
+                        continue;
+                    }
+                    let text = format!(" {}{} {}", if idx == d.idx { "▸ " } else { "  " }, label, hint);
+                    let line = if idx == d.idx {
+                        format!("\x1b[7m{}\x1b[0m", fit(&text, bw - 2))
+                    } else {
+                        format!("\x1b[2m{}\x1b[0m", fit(&text, bw - 2))
+                    };
+                    rows.push(line);
                 }
-                let (label, hint) = &items[idx];
-                if is_header(label) {
-                    let text = format!(" {}", label.trim_start_matches("== "));
-                    out.push_str(&format!("\x1b[{};1H\x1b[2m{}\x1b[0m", y_in.saturating_sub(max - i), fit(&text, w)));
-                    continue;
+                while rows.len() < max + 1 {
+                    rows.push(" ".repeat(bw - 2));
                 }
-                let text = format!(
-                    " {}{} {}",
-                    if idx == d.idx { "▸ " } else { "  " },
-                    label,
-                    hint
-                );
-                let y = y_in.saturating_sub(max - i);
-                let line = if idx == d.idx {
-                    format!("\x1b[7m{}\x1b[0m", fit(&text, w))
-                } else {
-                    format!("\x1b[2m{}\x1b[0m", fit(&text, w))
+                // border + rows
+                let top = format!("╭{}╮", "─".repeat(bw - 2));
+                let bottom = format!("╰{}╯", "─".repeat(bw - 2));
+                let put = |main: &mut Vec<String>, y: usize, s: &str| {
+                    if y < main.len() {
+                        main[y] = format!("{}{}{}", " ".repeat(bx), s, " ".repeat(mw.saturating_sub(bx + bw)));
+                    }
                 };
-                out.push_str(&format!("\x1b[{};1H{}", y, line));
+                put(&mut main, by, &format!("\x1b[2m{top}\x1b[0m"));
+                for (i, r) in rows.iter().take(bh - 2).enumerate() {
+                    put(&mut main, by + 1 + i, &format!("\x1b[2m│\x1b[0m{r}\x1b[2m│\x1b[0m"));
+                }
+                put(&mut main, by + bh - 1, &format!("\x1b[2m{bottom}\x1b[0m"));
             }
         }
 
-        let cx = match &self.prompt {
-            Some(p) => 4 + p.value.chars().count().min(inner),
-            None => 4 + self.cursor.min(inner),
+        // completion popup above the input box
+        if let Some(items) = &self.completion {
+            let max = items.len().min(6);
+            let s0 = self.completion_idx.saturating_sub(2).min(items.len().saturating_sub(max));
+            for i in 0..max {
+                let idx = s0 + i;
+                if idx >= items.len() {
+                    break;
+                }
+                let text = format!("  {} {}", if idx == self.completion_idx { "▸" } else { " " }, items[idx]);
+                let line = if idx == self.completion_idx {
+                    format!("\x1b[7m{}\x1b[0m", fit(&text, mw))
+                } else {
+                    format!("\x1b[2m{}\x1b[0m", fit(&text, mw))
+                };
+                let y = y_in.saturating_sub(2 + max - i);
+                if y > 1 {
+                    main[y] = line;
+                }
+            }
+        }
+
+        // ---- bottom status bar ------------------------------------------------
+        let mcp = crate::mcp::configured_count();
+        let left_status = if mcp > 0 { format!(" ● {} MCP  /mcp", mcp) } else { " ● 0 MCP  /mcp".to_string() };
+        let right_status = format!("v{} ", crate::VERSION);
+        let gap = mw.saturating_sub(vlen(&left_status) + vlen(&right_status)).max(1);
+        let bar = format!("\x1b[2m{}{}{}\x1b[0m", left_status, " ".repeat(gap), right_status);
+
+        // ---- compose and emit -------------------------------------------------
+        let mut out = String::new();
+        out.push_str("\x1b[0m");
+        out.push_str(&self.theme.fg_code());
+        for row in 0..h {
+            let left = if sb > 0 {
+                format!(
+                    "\x1b[{};1H\x1b[2m{}\x1b[0m{}\x1b[2m│\x1b[0m{}",
+                    row + 1,
+                    fit(&side[row], sb),
+                    self.theme.fg_code(),
+                    fit(&main[row], mw)
+                )
+            } else {
+                format!("\x1b[{};1H{}", row + 1, fit(&main[row], mw))
+            };
+            out.push_str(&left);
+        }
+        let cx = 3 + match &self.prompt {
+            Some(p) => p.value.chars().count().min(mw.saturating_sub(4)),
+            None => self.cursor.min(mw.saturating_sub(4)),
         };
-        out.push_str(&format!("\x1b[{};{}H\x1b[?25h", y_in, cx));
+        let cx = cx + sb + if sb > 0 { 1 } else { 0 };
+        out.push_str(&format!("\x1b[{};{}H\x1b[?25h", h - 2, cx));
+        // status bar as the last line
+        out.push_str(&format!("\x1b[{};1H{}\x1b[0m", h, fit(&bar, w)));
         self.emit(&out);
     }
+
 }
 
 pub fn run(agent: &mut Agent) -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
     execute!(stdout(), terminal::EnterAlternateScreen, cursor::Hide)?;
-    let mut ui = Ui::new(&agent.cfg.theme, &agent.cfg.model);
+    let mut ui = Ui::new(&agent.cfg.theme, &agent.cfg.model, &agent.mode);
     let (tx, rx) = channel::<Ev>();
     let mut session_id = sessions::new_id();
 
@@ -604,7 +672,7 @@ pub fn run(agent: &mut Agent) -> std::io::Result<()> {
                         }
                         KeyCode::Char('t') => ui.expanded = !ui.expanded,
                         KeyCode::Char('p') => {
-                            ui.dlg = Some(Dlg::new(DlgKind::Palette, "Commands".into(), palette_items()))
+                            ui.dlg = Some(Dlg::new(DlgKind::Palette, "Search commands".into(), palette_items()))
                         }
                         KeyCode::Char('u') => {
                             ui.input.clear();
@@ -1278,6 +1346,7 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
             if arg.is_empty() {
                 ui.push(Kind::Info, &format!("Modes: code, architect, ask, debug (current: {})", agent.mode));
             } else if agent.set_mode(arg) {
+                ui.mode = arg.to_string();
                 ui.push(Kind::Info, &format!("Mode: {arg}"));
             } else {
                 ui.push(Kind::Info, "Unknown mode — use code, architect, ask or debug");

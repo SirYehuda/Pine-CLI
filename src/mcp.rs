@@ -146,6 +146,22 @@ impl McpServer {
     }
 }
 
+/// Number of configured MCP servers (no connections made).
+pub fn configured_count() -> usize {
+    let text = match std::fs::read_to_string(config_path()) {
+        Ok(t) => t,
+        Err(_) => return 0,
+    };
+    let cfg: Value = match serde_json::from_str(&text) {
+        Ok(v) => v,
+        Err(_) => return 0,
+    };
+    cfg.get("mcpServers").or_else(|| cfg.get("servers"))
+        .and_then(|d| d.as_object())
+        .map(|m| m.len())
+        .unwrap_or(0)
+}
+
 pub struct McpManager {
     pub servers: Vec<McpServer>,
     pub errors: Vec<(String, String)>,
