@@ -901,6 +901,11 @@ const COMMANDS: &[&str] = &[
     "/help", "/model", "/models", "/connect", "/key", "/mode", "/cwd", "/theme", "/sessions",
     "/allow", "/compact", "/update", "/rules", "/stats", "/diff", "/doctor", "/save", "/share",
     "/undo", "/retry", "/init", "/clear", "/exit",
+    // Claude Code–style commands
+    "/add-dir", "/agents", "/bug", "/config", "/context", "/cost", "/export", "/hooks",
+    "/login", "/logout", "/mcp", "/memory", "/output-style", "/permissions", "/pr-comments",
+    "/release-notes", "/reset", "/resume", "/review", "/rewind", "/status", "/statusline",
+    "/terminal-setup", "/todos", "/usage", "/vim",
 ];
 
 /// Copy text with whichever clipboard tool exists (pbcopy / wl-copy / xclip / clip).
@@ -1301,9 +1306,24 @@ fn handle_dialog_key(
 
 fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String) -> SlashOutcome {
     let rest = &text[1..];
-    let (cmd, arg) = match rest.split_once(' ') {
+    let (raw_cmd, arg) = match rest.split_once(' ') {
         Some((c, a)) => (c, a.trim()),
         None => (rest, ""),
+    };
+    // Claude Code style aliases
+    let cmd = match raw_cmd {
+        "resume" => "sessions",
+        "export" => "save",
+        "rewind" => "undo",
+        "login" => "connect",
+        "memory" => "rules",
+        "output-style" => "theme",
+        "permissions" => "allow",
+        "usage" | "status" | "statusline" => "stats",
+        "reset" => "clear",
+        "add-dir" => "cwd",
+        "agents" => "mode",
+        other => other,
     };
     match cmd {
         "exit" | "quit" => return SlashOutcome::Quit,
@@ -1639,6 +1659,55 @@ fn run_slash(agent: &mut Agent, text: &str, ui: &mut Ui, session_id: &mut String
                 format!("  mcp.json    {}", crate::mcp::config_path().display()),
             ];
             open_text(ui, "Doctor", lines);
+        }
+        "bug" => {
+            ui.push(Kind::Info, "Report a bug: https://github.com/SirYehuda/pine/issues");
+        }
+        "logout" => {
+            agent.cfg.api_key.clear();
+            config::save(&agent.cfg);
+            ui.push(Kind::Info, "Logged out — API key cleared.");
+        }
+        "config" => open_settings(agent, ui),
+        "context" => {
+            let chars: usize = agent
+                .messages
+                .iter()
+                .filter_map(|m| m["content"].as_str())
+                .map(|c| c.len())
+                .sum();
+            ui.push(Kind::Info, &format!("messages  {}", agent.messages.len()));
+            ui.push(Kind::Info, &format!("chars     {chars}"));
+            ui.push(Kind::Info, &format!("tokens    {} in / {} out (this session)", agent.usage.0, agent.usage.1));
+        }
+        "cost" => {
+            ui.push(Kind::Info, &format!("tokens in   {}", agent.usage.0));
+            ui.push(Kind::Info, &format!("tokens out  {}", agent.usage.1));
+            ui.push(Kind::Info, "Your provider bills the account directly — see its dashboard for cost.");
+        }
+        "hooks" => {
+            ui.push(Kind::Info, &format!("formatter hook  {}", if agent.cfg.format_command.is_empty() { "(none)".to_string() } else { agent.cfg.format_command.clone() }));
+            ui.push(Kind::Info, "Set it in Settings or with \"formatCommand\" in ~/.pine/config.json");
+        }
+        "pr-comments" => {
+            ui.push(Kind::Info, "PR comments need the GitHub CLI (gh) — this build doesn't call it.");
+        }
+        "release-notes" => {
+            ui.push(Kind::Info, &format!("pine {} — https://github.com/SirYehuda/pine/releases", crate::VERSION));
+        }
+        "review" => {
+            let prompt = "Review the current changes in this repository: run git diff if useful, list bugs, risky code and missing tests, then suggest concrete fixes. Do not modify files.";
+            return SlashOutcome::Run(prompt.to_string());
+        }
+        "terminal-setup" => {
+            ui.push(Kind::Info, "pine works in any xterm-256color terminal, tmux and SSH.");
+            ui.push(Kind::Info, "If arrow keys look wrong, run: export TERM=xterm-256color");
+        }
+        "todos" => {
+            ui.push(Kind::Info, "No task list is open in this session.");
+        }
+        "vim" => {
+            ui.push(Kind::Info, "vim keybindings are not implemented — pine uses its own editing keys.");
         }
         "stats" => {
             let lines = vec![
