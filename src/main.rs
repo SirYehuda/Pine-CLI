@@ -13,7 +13,7 @@ use config::Config;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-pub const VERSION: &str = "0.6.0";
+pub const VERSION: &str = "0.6.1";
 
 fn help() {
     println!(

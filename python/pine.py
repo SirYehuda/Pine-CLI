@@ -16,7 +16,7 @@ import pine_sessions  # noqa: E402
 import pine_tools  # noqa: E402
 from pine_agent import Agent, MODES  # noqa: E402
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 HELP = """pine {v} — a small terminal coding agent (Python)
 
