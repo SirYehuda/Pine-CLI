@@ -204,20 +204,29 @@ fn wrap(text: &str, w: usize) -> Vec<String> {
         }
         let mut line = String::new();
         for word in para.split_whitespace() {
-            if line.is_empty() {
-                line = word.to_string();
-            } else if line.chars().count() + 1 + word.chars().count() <= w {
-                line.push(' ');
-                line.push_str(word);
+            // very long words (URLs, paths) are split so they never overrun the pane
+            let chunks: Vec<String> = if word.chars().count() > w {
+                word.chars().collect::<Vec<_>>().chunks(w.max(1)).map(|c| c.iter().collect()).collect()
             } else {
-                out.push(line.clone());
-                line = word.to_string();
+                vec![word.to_string()]
+            };
+            for chunk in chunks {
+                if line.is_empty() {
+                    line = chunk;
+                } else if line.chars().count() + 1 + chunk.chars().count() <= w {
+                    line.push(' ');
+                    line.push_str(&chunk);
+                } else {
+                    out.push(std::mem::take(&mut line));
+                    line = chunk;
+                }
             }
         }
         out.push(line);
     }
     out
 }
+
 
 struct Ui {
     items: Vec<Item>,
