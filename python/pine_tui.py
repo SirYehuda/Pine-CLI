@@ -155,7 +155,7 @@ class Tui:
         w = max(20, w)
         h = max(8, h)
         buf = []
-        title = " pine 0.7.0 "
+        title = " pine 0.7.1 "
         right = "%s · %s " % (self.agent.cfg["model"], "working…" if self.busy else "ready")
         gap = max(1, w - _tlen(title) - _tlen(right))
         buf.append("\x1b[1;1H\x1b[7m%s\x1b[0m" % _fit(title + " " * gap + right, w))
